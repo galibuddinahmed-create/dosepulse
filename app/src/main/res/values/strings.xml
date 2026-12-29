@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DosePulse</string>
+    <string name="channel_reminders_name">Supplement Reminders</string>
+    <string name="channel_reminders_desc">Daily critical-time and persistent follow-up supplement reminders</string>
+    <string name="channel_cycle_name">Ashwagandha Cycle Alerts</string>
+    <string name="channel_cycle_desc">Notifications when an Ashwagandha skip-week starts or ends</string>
+</resources>

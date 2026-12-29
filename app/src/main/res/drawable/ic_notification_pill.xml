@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Crisp capsule / pill notification silhouette -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M16.24,3.56l4.2,4.2c1.95,1.95 1.95,5.12 0,7.07l-5.66,5.66c-1.95,1.95 -5.12,1.95 -7.07,0l-4.2,-4.2c-1.95,-1.95 -1.95,-5.12 0,-7.07l5.66,-5.66C11.12,1.61 14.29,1.61 16.24,3.56zM14.83,4.97c-1.17,-1.17 -3.07,-1.17 -4.24,0L7.76,7.8l8.49,8.49l2.83,-2.83c1.17,-1.17 1.17,-3.07 0,-4.24L14.83,4.97z" />
+</vector>
