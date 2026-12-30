@@ -23,7 +23,6 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.FilledTonalButton
@@ -44,11 +43,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.galib.dosepulse.model.AnchorType
 import com.galib.dosepulse.ui.DosePulseUiState
 import com.galib.dosepulse.ui.components.OledCard
 import com.galib.dosepulse.ui.components.StatusPill
+import com.galib.dosepulse.ui.components.accentColor
+import com.galib.dosepulse.ui.components.icon
+import java.time.DayOfWeek
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -58,13 +63,15 @@ fun SettingsScreen(
     hasNotificationPermission: Boolean,
     canScheduleExactAlarms: Boolean,
     isIgnoringBatteryOptimizations: Boolean,
-    onEditCriticalTime1: () -> Unit,
-    onEditCriticalTime2: () -> Unit,
+    onToggleAnchor: (AnchorType, Boolean) -> Unit,
+    onEditAnchorTime: (AnchorType, Int) -> Unit,
+    onChangeBedsheetInterval: (Int) -> Unit,
+    onSelectBedsheetDay: (DayOfWeek) -> Unit,
     onToggleReminders: (Boolean) -> Unit,
     onToggleConstantNag: (Boolean) -> Unit,
     onSelectNagInterval: (Int) -> Unit,
     onSelectSnoozeMinutes: (Int) -> Unit,
-    onSendTestNotification: () -> Unit,
+    onSendTestNotification: (AnchorType) -> Unit,
     onToggleAshwagandha: (Boolean) -> Unit,
     onChangeAshwaOnWeeks: (Int) -> Unit,
     onChangeAshwaOffWeeks: (Int) -> Unit,
@@ -102,59 +109,14 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Critical times, constant reminders & Ashwagandha cycle",
+                    text = "Anchor reminder windows, nagging cadence & Ashwagandha cycle",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        // 2 Critical Daily Times
-        item {
-            OledCard {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Schedule,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = "2 Critical Daily Times",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Set the two daily moments you usually take your supplements. Once you log Taken or Skip, reminders pause until tomorrow.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    TimeSlotButton(
-                        label = "Critical Time 1",
-                        timeText = state.settings.criticalTime1.format12Hour(),
-                        onClick = onEditCriticalTime1,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TimeSlotButton(
-                        label = "Critical Time 2",
-                        timeText = state.settings.criticalTime2.format12Hour(),
-                        onClick = onEditCriticalTime2,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        // Constant Reminder & Snooze
+        // Global Persistent Nagging Controls
         item {
             OledCard {
                 Row(
@@ -167,15 +129,15 @@ fun SettingsScreen(
                         tint = MaterialTheme.colorScheme.tertiary
                     )
                     Text(
-                        text = "24-Hour Constant Reminders",
+                        text = "Persistent Reminders & Nagging",
                         style = MaterialTheme.typography.titleMedium
                     )
                 }
                 Spacer(Modifier.height(12.dp))
 
                 SettingSwitchRow(
-                    title = "Daily Reminders",
-                    subtitle = "Schedule alarms at your 2 critical times every 24h",
+                    title = "Master Reminders",
+                    subtitle = "Fire alarms for all enabled anchors",
                     checked = state.settings.remindersEnabled,
                     onCheckedChange = onToggleReminders
                 )
@@ -187,7 +149,7 @@ fun SettingsScreen(
 
                 SettingSwitchRow(
                     title = "Constant Follow-Up (Nag)",
-                    subtitle = "Keep reminding repeatedly after Critical Time 1 until marked Taken or Skipped",
+                    subtitle = "Keep nudging independently for every pending anchor until marked Done or Skipped",
                     checked = state.settings.constantNagEnabled,
                     enabled = state.settings.remindersEnabled,
                     onCheckedChange = onToggleConstantNag
@@ -196,7 +158,7 @@ fun SettingsScreen(
                 if (state.settings.remindersEnabled && state.settings.constantNagEnabled) {
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        text = "Follow-up interval",
+                        text = "Follow-up nag interval",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -214,7 +176,7 @@ fun SettingsScreen(
 
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "Notification snooze duration",
+                    text = "Snooze duration",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -229,12 +191,183 @@ fun SettingsScreen(
                     }
                 }
 
-                Spacer(Modifier.height(14.dp))
-                FilledTonalButton(
-                    onClick = onSendTestNotification,
-                    modifier = Modifier.fillMaxWidth()
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Send test notification",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AnchorType.entries.forEach { anchor ->
+                        OutlinedButton(
+                            onClick = { onSendTestNotification(anchor) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(anchor.shortTitle, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Anchor Schedules Section Header
+        item {
+            Text(
+                text = "4 Anti-Avoidance Anchors",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+
+        // Daily Anchor Schedule Cards (Supplements, Shower, Home-Cooked Meal)
+        AnchorType.dailyAnchors.forEach { anchor ->
+            item(key = "cfg_${anchor.dbValue}") {
+                val cfg = state.settings.scheduleFor(anchor)
+                val desc = when (anchor) {
+                    AnchorType.SUPPLEMENTS -> "Once every 24h • 2 critical reminder windows"
+                    AnchorType.SHOWER -> "Daily baseline reset • 2 reminder windows"
+                    AnchorType.HOME_MEAL -> "At least 1 healthy home-cooked meal daily • 2 windows"
+                    AnchorType.BEDSHEET -> ""
+                }
+                OledCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = anchor.icon(),
+                                contentDescription = null,
+                                tint = anchor.accentColor()
+                            )
+                            Column {
+                                Text(anchor.title, style = MaterialTheme.typography.titleMedium)
+                                Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Switch(
+                            checked = cfg.enabled,
+                            onCheckedChange = { onToggleAnchor(anchor, it) }
+                        )
+                    }
+
+                    if (cfg.enabled) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            TimeSlotButton(
+                                label = "Window 1",
+                                timeText = cfg.time1.format12Hour(),
+                                accent = anchor.accentColor(),
+                                onClick = { onEditAnchorTime(anchor, 1) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            TimeSlotButton(
+                                label = "Window 2",
+                                timeText = cfg.time2.format12Hour(),
+                                accent = anchor.accentColor(),
+                                onClick = { onEditAnchorTime(anchor, 2) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Weekly Bedsheet Schedule Card
+        item {
+            val cfg = state.settings.scheduleFor(AnchorType.BEDSHEET)
+            val accent = AnchorType.BEDSHEET.accentColor()
+            OledCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Send Test Reminder Notification")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = AnchorType.BEDSHEET.icon(),
+                            contentDescription = null,
+                            tint = accent
+                        )
+                        Column {
+                            Text("Change Bedsheet (Weekly)", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Nags daily once overdue until changed",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = cfg.enabled,
+                        onCheckedChange = { onToggleAnchor(AnchorType.BEDSHEET, it) }
+                    )
+                }
+
+                if (cfg.enabled) {
+                    Spacer(Modifier.height(12.dp))
+                    NumericStepperRow(
+                        title = "Change cadence",
+                        subtitle = "Freshness interval (default: 7 days / weekly)",
+                        valueText = "${state.settings.bedsheetIntervalDays}d",
+                        value = state.settings.bedsheetIntervalDays,
+                        min = 3,
+                        max = 21,
+                        onChange = onChangeBedsheetInterval
+                    )
+
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "Preferred sheet-change day (initial target)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DayOfWeek.entries.forEach { dow ->
+                            FilterChip(
+                                selected = state.settings.bedsheetDayOfWeek == dow,
+                                onClick = { onSelectBedsheetDay(dow) },
+                                label = {
+                                    Text(dow.getDisplayName(TextStyle.SHORT, Locale.getDefault()))
+                                }
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        TimeSlotButton(
+                            label = "Window 1",
+                            timeText = cfg.time1.format12Hour(),
+                            accent = accent,
+                            onClick = { onEditAnchorTime(AnchorType.BEDSHEET, 1) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        TimeSlotButton(
+                            label = "Window 2",
+                            timeText = cfg.time2.format12Hour(),
+                            accent = accent,
+                            onClick = { onEditAnchorTime(AnchorType.BEDSHEET, 2) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }
@@ -275,36 +408,33 @@ fun SettingsScreen(
 
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Automatically reminds you to skip Ashwagandha during scheduled off-weeks (default: 4 weeks ON, 1 week OFF).",
+                    text = "Reminds you to skip Ashwagandha during scheduled off-weeks (default: 4 weeks ON, 1 week OFF).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 if (state.settings.ashwagandhaEnabled) {
                     Spacer(Modifier.height(14.dp))
-
-                    WeekStepperRow(
+                    NumericStepperRow(
                         title = "Weeks ON",
                         subtitle = "Take Ashwagandha normally",
+                        valueText = "${state.settings.ashwagandhaOnWeeks}w",
                         value = state.settings.ashwagandhaOnWeeks,
                         min = 1,
                         max = 12,
                         onChange = onChangeAshwaOnWeeks
                     )
-
                     Spacer(Modifier.height(10.dp))
-
-                    WeekStepperRow(
+                    NumericStepperRow(
                         title = "Weeks OFF (Skip)",
                         subtitle = "Pause Ashwagandha & warn in reminders",
+                        valueText = "${state.settings.ashwagandhaOffWeeks}w",
                         value = state.settings.ashwagandhaOffWeeks,
                         min = 1,
                         max = 4,
                         onChange = onChangeAshwaOffWeeks
                     )
-
                     Spacer(Modifier.height(12.dp))
-
                     Surface(
                         onClick = onPickAshwaStartDate,
                         shape = RoundedCornerShape(14.dp),
@@ -339,8 +469,6 @@ fun SettingsScreen(
                     }
 
                     Spacer(Modifier.height(12.dp))
-
-                    // Live preview of upcoming off-weeks
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -377,7 +505,7 @@ fun SettingsScreen(
             }
         }
 
-        // Daily Stack & OLED Theme
+        // Stack & OLED Appearance
         item {
             OledCard {
                 Text(
@@ -411,14 +539,14 @@ fun SettingsScreen(
 
                 SettingSwitchRow(
                     title = "Material You Dynamic Accent",
-                    subtitle = "Use wallpaper accent colors while keeping pure #000000 OLED black surfaces",
+                    subtitle = "Use wallpaper accents while preserving pure #000000 OLED black surfaces",
                     checked = state.settings.dynamicOledAccent,
                     onCheckedChange = onToggleDynamicAccent
                 )
             }
         }
 
-        // System Reliability Diagnostics
+        // Reliability Diagnostics
         item {
             OledCard {
                 Text(
@@ -450,7 +578,7 @@ fun SettingsScreen(
                 if (!isIgnoringBatteryOptimizations) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Tip: Setting battery to Unrestricted prevents aggressive OEMs from delaying your 24h reminders.",
+                        text = "Tip: Setting battery to Unrestricted prevents aggressive OEMs from delaying your anchor reminders.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -464,6 +592,7 @@ fun SettingsScreen(
 private fun TimeSlotButton(
     label: String,
     timeText: String,
+    accent: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -474,16 +603,16 @@ private fun TimeSlotButton(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = accent
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(3.dp))
             Text(
                 text = timeText,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
@@ -528,9 +657,10 @@ private fun SettingSwitchRow(
 }
 
 @Composable
-private fun WeekStepperRow(
+private fun NumericStepperRow(
     title: String,
     subtitle: String,
+    valueText: String,
     value: Int,
     min: Int,
     max: Int,
@@ -565,9 +695,9 @@ private fun WeekStepperRow(
                 Icon(Icons.Rounded.Remove, contentDescription = "Decrease $title", modifier = Modifier.size(18.dp))
             }
             Text(
-                text = "${value}w",
+                text = valueText,
                 style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.width(34.dp)
+                modifier = Modifier.width(36.dp)
             )
             FilledTonalIconButton(
                 onClick = { if (value < max) onChange(value + 1) },

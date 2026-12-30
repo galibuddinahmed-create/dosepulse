@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.galib.dosepulse.DosePulseApp
+import com.galib.dosepulse.model.AnchorType
 import com.galib.dosepulse.model.ReminderKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,6 +17,7 @@ class ReminderReceiver : BroadcastReceiver() {
         val action = intent.action ?: return
         val app = context.applicationContext as? DosePulseApp ?: return
         val repository = app.container.repository
+        val anchor = AnchorType.fromDbValue(intent.getStringExtra(EXTRA_ANCHOR_TYPE))
         val pendingResult = goAsync()
 
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
@@ -25,16 +27,16 @@ class ReminderReceiver : BroadcastReceiver() {
                         val kind = ReminderKind.fromWireValue(
                             intent.getStringExtra(EXTRA_REMINDER_KIND)
                         )
-                        repository.handleAlarmFired(kind)
+                        repository.handleAlarmFired(hintAnchor = anchor, hintKind = kind)
                     }
                     ACTION_MARK_TAKEN -> {
-                        repository.markTaken()
+                        repository.markDone(anchor = anchor)
                     }
                     ACTION_MARK_SKIPPED -> {
-                        repository.markSkipped(note = "Skipped from notification")
+                        repository.markSkipped(anchor = anchor, note = "Skipped from notification")
                     }
                     ACTION_SNOOZE -> {
-                        repository.snoozeNow()
+                        repository.snoozeAnchor(anchor = anchor)
                     }
                 }
             } finally {
@@ -49,6 +51,7 @@ class ReminderReceiver : BroadcastReceiver() {
         const val ACTION_MARK_SKIPPED = "com.galib.dosepulse.action.MARK_SKIPPED"
         const val ACTION_SNOOZE = "com.galib.dosepulse.action.SNOOZE"
 
+        const val EXTRA_ANCHOR_TYPE = "extra_anchor_type"
         const val EXTRA_REMINDER_KIND = "extra_reminder_kind"
         const val EXTRA_FOR_DATE = "extra_for_date"
     }

@@ -16,6 +16,7 @@ enum class ReminderKind(val wireValue: String) {
 }
 
 data class ScheduledReminder(
+    val anchorType: AnchorType = AnchorType.SUPPLEMENTS,
     val triggerAt: ZonedDateTime,
     val kind: ReminderKind,
     val forDate: LocalDate
@@ -44,6 +45,45 @@ data class AshwagandhaCycleStatus(
         else (dayInPhase.toFloat() / totalDaysInPhase.toFloat()).coerceIn(0f, 1f)
 }
 
+data class BedsheetStatus(
+    val enabled: Boolean,
+    val lastChangedDate: LocalDate?,
+    val nextDueDate: LocalDate,
+    val intervalDays: Int,
+    val daysSinceLastChange: Int?,
+    val daysUntilDue: Int,
+    val daysOverdue: Int,
+    val isDueToday: Boolean,
+    val isOverdue: Boolean,
+    val skippedToday: Boolean
+) {
+    val needsActionToday: Boolean
+        get() = enabled && (isDueToday || isOverdue) && !skippedToday
+
+    val freshnessFraction: Float
+        get() {
+            if (intervalDays <= 0) return 0f
+            val elapsed = daysSinceLastChange ?: return 0f
+            return (1f - (elapsed.toFloat() / intervalDays.toFloat())).coerceIn(0f, 1f)
+        }
+}
+
+enum class DriftLevel {
+    STEADY,
+    EARLY_DRIFT,
+    SLIP_ALERT
+}
+
+data class DriftWarningStatus(
+    val level: DriftLevel,
+    val headline: String,
+    val guidance: String,
+    val signals: List<String>,
+    val dailyCompletedCount: Int,
+    val dailyTotalCount: Int,
+    val suggestedNextAnchor: AnchorType?
+)
+
 data class DoseStats(
     val currentStreakDays: Int,
     val longestStreakDays: Int,
@@ -53,5 +93,6 @@ data class DoseStats(
     val last30DaysSkipped: Int,
     val last30DaysAdherencePercent: Int,
     val hoursSinceLastTaken: Double?,
-    val isOver24HoursSinceLastTaken: Boolean
+    val isOver24HoursSinceLastTaken: Boolean,
+    val consecutiveDaysMissedOrSkipped: Int = 0
 )

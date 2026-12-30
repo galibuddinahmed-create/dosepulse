@@ -1,5 +1,6 @@
 package com.galib.dosepulse.domain
 
+import com.galib.dosepulse.model.AnchorType
 import com.galib.dosepulse.model.DailyTime
 import com.galib.dosepulse.model.DoseRecord
 import com.galib.dosepulse.model.DoseStatus
@@ -8,7 +9,9 @@ import com.galib.dosepulse.model.UserSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -17,11 +20,18 @@ import java.time.ZonedDateTime
 class ReminderScheduleCalculatorTest {
 
     private val zone = ZoneId.of("UTC")
-    private val today = LocalDate.of(2026, 12, 29)
+    private val today = LocalDate.of(2026, 12, 30) // Wednesday
 
     private val defaultSettings = UserSettings(
         criticalTime1 = DailyTime(8, 0),
         criticalTime2 = DailyTime(20, 0),
+        showerTime1 = DailyTime(9, 0),
+        showerTime2 = DailyTime(21, 0),
+        mealTime1 = DailyTime(13, 0),
+        mealTime2 = DailyTime(19, 30),
+        bedsheetTargetDayOfWeek = DayOfWeek.SUNDAY.value,
+        bedsheetTime1 = DailyTime(11, 0),
+        bedsheetTime2 = DailyTime(18, 0),
         remindersEnabled = true,
         constantNagEnabled = true,
         nagIntervalMinutes = 30,
@@ -99,7 +109,7 @@ class ReminderScheduleCalculatorTest {
     @Test
     fun takenToday_schedulesTomorrowCritical1() {
         val now = ZonedDateTime.of(today, LocalTime.of(8, 10), zone)
-        val record = DoseRecord(today.toString(), DoseStatus.TAKEN, now.toInstant().toEpochMilli())
+        val record = DoseRecord(today.toString(), AnchorType.SUPPLEMENTS, DoseStatus.TAKEN, now.toInstant().toEpochMilli())
         val result = ReminderScheduleCalculator.computeNextReminder(now, defaultSettings, record)
 
         assertNotNull(result)
@@ -110,7 +120,7 @@ class ReminderScheduleCalculatorTest {
     @Test
     fun skippedToday_schedulesTomorrowCritical1() {
         val now = ZonedDateTime.of(today, LocalTime.of(9, 0), zone)
-        val record = DoseRecord(today.toString(), DoseStatus.SKIPPED, now.toInstant().toEpochMilli(), note = "Traveling")
+        val record = DoseRecord(today.toString(), AnchorType.SUPPLEMENTS, DoseStatus.SKIPPED, now.toInstant().toEpochMilli(), note = "Traveling")
         val result = ReminderScheduleCalculator.computeNextReminder(now, defaultSettings, record)
 
         assertNotNull(result)
@@ -172,5 +182,61 @@ class ReminderScheduleCalculatorTest {
         assertNotNull(result)
         assertEquals(ReminderKind.CONSTANT_NAG, result!!.kind)
         assertEquals(LocalTime.of(8, 29), result.triggerAt.toLocalTime())
+    }
+
+    @Test
+    fun multiAnchor_completingSupplementsAdvancesToShowerAt0900() {
+        val now = ZonedDateTime.of(today, LocalTime.of(8, 15), zone)
+        val records = listOf(
+            DoseRecord(today.toString(), AnchorType.SUPPLEMENTS, DoseStatus.TAKEN, now.toInstant().toEpochMilli())
+        )
+        val next = ReminderScheduleCalculator.computeNextAlarmAcrossAnchors(now, defaultSettings, records)
+
+        assertNotNull(next)
+        assertEquals(AnchorType.SHOWER, next!!.anchorType)
+        assertEquals(ReminderKind.CRITICAL_1, next.kind)
+        assertEquals(LocalTime.of(9, 0), next.triggerAt.toLocalTime())
+    }
+
+    @Test
+    fun multiAnchor_simultaneousSupplementsNagAndShowerCritical1_bothFireAt0900() {
+        val at0900 = ZonedDateTime.of(today, LocalTime.of(9, 0), zone)
+        val lastNotified = mapOf(
+            AnchorType.SUPPLEMENTS to ZonedDateTime.of(today, LocalTime.of(8, 30), zone).toInstant().toEpochMilli()
+        )
+        val due = ReminderScheduleCalculator.findDueAnchorsNow(
+            now = at0900,
+            settings = defaultSettings,
+            records = emptyList(),
+            lastNotifiedByAnchor = lastNotified
+        )
+
+        val dueAnchors = due.map { it.first }.toSet()
+        assertTrue(AnchorType.SUPPLEMENTS in dueAnchors)
+        assertTrue(AnchorType.SHOWER in dueAnchors)
+        assertEquals(2, due.size)
+    }
+
+    @Test
+    fun multiAnchor_weeklyBedsheetStaysQuietWhenFreshAndFiresWhenOverdue() {
+        val at1100 = ZonedDateTime.of(today, LocalTime.of(11, 0), zone)
+        val freshRecs = listOf(
+            DoseRecord(today.minusDays(2).toString(), AnchorType.BEDSHEET, DoseStatus.TAKEN, 1000L)
+        )
+        val nextFresh = ReminderScheduleCalculator.computeNextReminderForAnchor(
+            AnchorType.BEDSHEET, at1100, defaultSettings, freshRecs
+        )
+        assertEquals(today.plusDays(5), nextFresh!!.forDate)
+
+        val overdueRecs = listOf(
+            DoseRecord(today.minusDays(8).toString(), AnchorType.BEDSHEET, DoseStatus.TAKEN, 1000L)
+        )
+        val dueNow = ReminderScheduleCalculator.findDueAnchorsNow(
+            now = at1100,
+            settings = defaultSettings.copy(supplementsEnabled = false, showerEnabled = false, mealEnabled = false),
+            records = overdueRecs
+        )
+        assertEquals(1, dueNow.size)
+        assertEquals(AnchorType.BEDSHEET, dueNow.first().first)
     }
 }

@@ -27,6 +27,12 @@ val SkyOnTertiary = Color(0xFF002030)
 val SkyContainer = Color(0xFF062133)
 val SkyOnContainer = Color(0xFFBAE6FD)
 
+val CoralMeal = Color(0xFFFB923C)
+val CoralMealContainer = Color(0xFF2D1605)
+
+val VioletBedsheet = Color(0xFFC084FC)
+val VioletBedsheetContainer = Color(0xFF210E36)
+
 val RoseError = Color(0xFFFB7185)
 val RoseOnError = Color(0xFF30040E)
 val RoseContainer = Color(0xFF2E0913)

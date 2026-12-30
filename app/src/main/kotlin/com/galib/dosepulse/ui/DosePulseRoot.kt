@@ -2,8 +2,8 @@ package com.galib.dosepulse.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -25,19 +25,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.galib.dosepulse.domain.AshwagandhaCycleCalculator
+import com.galib.dosepulse.model.AnchorType
 import com.galib.dosepulse.model.DoseRecord
 import com.galib.dosepulse.model.DoseStatus
 import com.galib.dosepulse.ui.components.CriticalTimePickerDialog
 import com.galib.dosepulse.ui.components.CycleStartDatePickerDialog
 import com.galib.dosepulse.ui.components.EditRecordDialog
+import com.galib.dosepulse.ui.components.PickAnchorForDateDialog
 import com.galib.dosepulse.ui.components.SkipReasonBottomSheet
 import com.galib.dosepulse.ui.screens.HistoryScreen
 import com.galib.dosepulse.ui.screens.SettingsScreen
 import com.galib.dosepulse.ui.screens.TodayScreen
 import com.galib.dosepulse.ui.theme.DosePulseTheme
+import java.time.LocalDate
 
 private enum class DoseTab(val label: String, val icon: ImageVector) {
-    TODAY("Today", Icons.Rounded.Medication),
+    TODAY("Today", Icons.Rounded.HealthAndSafety),
     RECORD("Record", Icons.Rounded.History),
     SETTINGS("Settings", Icons.Rounded.Tune)
 }
@@ -56,10 +59,30 @@ fun DosePulseRoot(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var selectedTab by rememberSaveable { mutableStateOf(DoseTab.TODAY) }
-    var editingTimeSlot by remember { mutableStateOf<Int?>(null) }
-    var showSkipSheet by remember { mutableStateOf(false) }
+    var editingTimeTarget by remember { mutableStateOf<Pair<AnchorType, Int>?>(null) }
+    var skippingAnchor by remember { mutableStateOf<AnchorType?>(null) }
     var showStartDatePicker by remember { mutableStateOf(false) }
+    var pickingAnchorForDate by remember { mutableStateOf<LocalDate?>(null) }
     var editingRecord by remember { mutableStateOf<Pair<DoseRecord, Boolean>?>(null) }
+
+    fun openEditorFor(date: LocalDate, anchor: AnchorType) {
+        val existing = state.records.firstOrNull { it.date == date && it.anchorType == anchor }
+        if (existing != null) {
+            editingRecord = existing to true
+        } else {
+            val isSupp = anchor == AnchorType.SUPPLEMENTS
+            val cycle = if (isSupp) AshwagandhaCycleCalculator.calculate(state.settings, date) else null
+            editingRecord = DoseRecord(
+                dateIso = date.toString(),
+                anchorType = anchor,
+                status = DoseStatus.TAKEN,
+                loggedAtEpochMillis = System.currentTimeMillis(),
+                ashwagandhaSkipped = cycle?.isOffWeek == true,
+                ashwagandhaOffWeek = cycle?.isOffWeek == true,
+                note = ""
+            ) to false
+        }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.messages.collect { msg ->
@@ -104,35 +127,26 @@ fun DosePulseRoot(
                     canScheduleExactAlarms = canScheduleExactAlarms,
                     onRequestNotificationPermission = onRequestNotificationPermission,
                     onOpenExactAlarmSettings = onOpenExactAlarmSettings,
-                    onMarkTaken = { viewModel.markTaken(state.today) },
-                    onOpenSkipSheet = { showSkipSheet = true },
-                    onSnooze = { viewModel.snoozeNow() },
-                    onUndoToday = { viewModel.undoRecord(state.today) },
-                    onEditCriticalTime1 = { editingTimeSlot = 1 },
-                    onEditCriticalTime2 = { editingTimeSlot = 2 },
+                    onMarkDone = { anchor -> viewModel.markDone(anchor, state.today) },
+                    onOpenSkipSheet = { anchor -> skippingAnchor = anchor },
+                    onSnooze = { anchor -> viewModel.snoozeAnchor(anchor) },
+                    onUndoToday = { anchor -> viewModel.undoRecord(state.today, anchor) },
+                    onEditAnchorTime = { anchor, slot -> editingTimeTarget = anchor to slot },
                     onNavigateToSettings = { selectedTab = DoseTab.SETTINGS },
-                    onNavigateToHistory = { selectedTab = DoseTab.RECORD },
                     contentPadding = innerPadding
                 )
 
                 DoseTab.RECORD -> HistoryScreen(
                     state = state,
-                    onFilterSelected = viewModel::setHistoryFilter,
+                    onAnchorFilterSelected = viewModel::setHistoryAnchorFilter,
+                    onStatusFilterSelected = viewModel::setHistoryStatusFilter,
                     onEditRecord = { editingRecord = it to true },
-                    onQuickLogPastDay = { date ->
-                        val existing = state.records.firstOrNull { it.date == date }
-                        if (existing != null) {
-                            editingRecord = existing to true
+                    onQuickLogDate = { date ->
+                        val filterAnchor = state.historyAnchorFilter
+                        if (filterAnchor != null) {
+                            openEditorFor(date, filterAnchor)
                         } else {
-                            val cycle = AshwagandhaCycleCalculator.calculate(state.settings, date)
-                            editingRecord = DoseRecord(
-                                dateIso = date.toString(),
-                                status = DoseStatus.TAKEN,
-                                loggedAtEpochMillis = System.currentTimeMillis(),
-                                ashwagandhaSkipped = cycle.isOffWeek,
-                                ashwagandhaOffWeek = cycle.isOffWeek,
-                                note = ""
-                            ) to false
+                            pickingAnchorForDate = date
                         }
                     },
                     contentPadding = innerPadding
@@ -143,8 +157,10 @@ fun DosePulseRoot(
                     hasNotificationPermission = hasNotificationPermission,
                     canScheduleExactAlarms = canScheduleExactAlarms,
                     isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
-                    onEditCriticalTime1 = { editingTimeSlot = 1 },
-                    onEditCriticalTime2 = { editingTimeSlot = 2 },
+                    onToggleAnchor = viewModel::setAnchorEnabled,
+                    onEditAnchorTime = { anchor, slot -> editingTimeTarget = anchor to slot },
+                    onChangeBedsheetInterval = viewModel::setBedsheetIntervalDays,
+                    onSelectBedsheetDay = viewModel::setBedsheetTargetDay,
                     onToggleReminders = viewModel::setRemindersEnabled,
                     onToggleConstantNag = viewModel::setConstantNagEnabled,
                     onSelectNagInterval = viewModel::setNagIntervalMinutes,
@@ -165,29 +181,27 @@ fun DosePulseRoot(
         }
 
         // Dialogs & Bottom Sheets
-        editingTimeSlot?.let { slot ->
-            val initial = if (slot == 1) state.settings.criticalTime1 else state.settings.criticalTime2
+        editingTimeTarget?.let { (anchor, slot) ->
+            val cfg = state.settings.scheduleFor(anchor)
+            val initial = if (slot == 1) cfg.time1 else cfg.time2
             CriticalTimePickerDialog(
-                title = "Critical Time $slot",
+                title = "${anchor.shortTitle} — Window $slot",
                 initialTime = initial,
-                onDismiss = { editingTimeSlot = null },
+                onDismiss = { editingTimeTarget = null },
                 onConfirm = { picked ->
-                    if (slot == 1) {
-                        viewModel.updateCriticalTime1(picked)
-                    } else {
-                        viewModel.updateCriticalTime2(picked)
-                    }
-                    editingTimeSlot = null
+                    viewModel.updateAnchorTime(anchor, slot, picked)
+                    editingTimeTarget = null
                 }
             )
         }
 
-        if (showSkipSheet) {
+        skippingAnchor?.let { anchor ->
             SkipReasonBottomSheet(
-                onDismiss = { showSkipSheet = false },
+                anchor = anchor,
+                onDismiss = { skippingAnchor = null },
                 onConfirmSkip = { reason ->
-                    viewModel.markSkipped(state.today, reason)
-                    showSkipSheet = false
+                    viewModel.markSkipped(anchor, state.today, reason)
+                    skippingAnchor = null
                 }
             )
         }
@@ -203,6 +217,17 @@ fun DosePulseRoot(
             )
         }
 
+        pickingAnchorForDate?.let { date ->
+            PickAnchorForDateDialog(
+                date = date,
+                onDismiss = { pickingAnchorForDate = null },
+                onSelectAnchor = { anchor ->
+                    pickingAnchorForDate = null
+                    openEditorFor(date, anchor)
+                }
+            )
+        }
+
         editingRecord?.let { (rec, isExisting) ->
             EditRecordDialog(
                 record = rec,
@@ -212,8 +237,8 @@ fun DosePulseRoot(
                     viewModel.updateRecord(updated)
                     editingRecord = null
                 },
-                onDelete = { date ->
-                    viewModel.undoRecord(date)
+                onDelete = { date, anchor ->
+                    viewModel.undoRecord(date, anchor)
                     editingRecord = null
                 }
             )

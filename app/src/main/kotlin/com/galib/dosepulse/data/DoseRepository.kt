@@ -1,8 +1,11 @@
 package com.galib.dosepulse.data
 
 import com.galib.dosepulse.domain.AshwagandhaCycleCalculator
+import com.galib.dosepulse.domain.BedsheetCycleCalculator
 import com.galib.dosepulse.domain.DoseStatsCalculator
+import com.galib.dosepulse.domain.DriftWarningCalculator
 import com.galib.dosepulse.domain.ReminderScheduleCalculator
+import com.galib.dosepulse.model.AnchorType
 import com.galib.dosepulse.model.DoseRecord
 import com.galib.dosepulse.model.DoseStatus
 import com.galib.dosepulse.model.ReminderKind
@@ -36,7 +39,8 @@ class DoseRepository(
     val nextReminderFlow: StateFlow<ScheduledReminder?> = _nextReminder.asStateFlow()
 
     val settingsFlow: Flow<UserSettings> = settingsStore.settingsFlow
-    val snoozeUntilMillisFlow: Flow<Long?> = settingsStore.snoozeUntilMillisFlow
+    val snoozeByAnchorFlow: Flow<Map<AnchorType, Long>> = settingsStore.snoozeByAnchorFlow
+    val lastNotifiedByAnchorFlow: Flow<Map<AnchorType, Long>> = settingsStore.lastNotifiedByAnchorFlow
 
     suspend fun initializeAndSync() {
         withContext(Dispatchers.IO) {
@@ -56,7 +60,8 @@ class DoseRepository(
         }
     }
 
-    suspend fun markTaken(
+    suspend fun markDone(
+        anchor: AnchorType,
         date: LocalDate = LocalDate.now(),
         ashwagandhaSkippedOverride: Boolean? = null,
         note: String = ""
@@ -64,21 +69,26 @@ class DoseRepository(
         withContext(Dispatchers.IO) {
             syncMutex.withLock {
                 val settings = settingsStore.getSettingsSnapshot()
-                val cycle = AshwagandhaCycleCalculator.calculate(settings, date)
-                val ashwaSkipped = ashwagandhaSkippedOverride ?: cycle.isOffWeek
+                val isSupp = anchor == AnchorType.SUPPLEMENTS
+                val cycle = if (isSupp) AshwagandhaCycleCalculator.calculate(settings, date) else null
+                val ashwaOffWeek = cycle?.isOffWeek == true
+                val ashwaSkipped = if (isSupp) (ashwagandhaSkippedOverride ?: ashwaOffWeek) else false
+
                 val record = DoseRecord(
                     dateIso = date.toString(),
+                    anchorType = anchor,
                     status = DoseStatus.TAKEN,
                     loggedAtEpochMillis = System.currentTimeMillis(),
                     ashwagandhaSkipped = ashwaSkipped,
-                    ashwagandhaOffWeek = cycle.isOffWeek,
+                    ashwagandhaOffWeek = ashwaOffWeek,
                     note = note.trim()
                 )
                 db.upsert(record)
                 _records.value = db.getAllDesc()
-                if (date == LocalDate.now()) {
-                    settingsStore.setSnoozeUntilMillis(null)
-                    notificationHelper.dismissDoseReminder()
+
+                if (date == LocalDate.now() || anchor.isWeekly) {
+                    settingsStore.setSnoozeUntilMillis(anchor, null)
+                    notificationHelper.dismissAnchorReminder(anchor)
                 }
                 resyncAlarmsLocked()
             }
@@ -86,26 +96,31 @@ class DoseRepository(
     }
 
     suspend fun markSkipped(
+        anchor: AnchorType,
         date: LocalDate = LocalDate.now(),
         note: String = ""
     ) {
         withContext(Dispatchers.IO) {
             syncMutex.withLock {
                 val settings = settingsStore.getSettingsSnapshot()
-                val cycle = AshwagandhaCycleCalculator.calculate(settings, date)
+                val isSupp = anchor == AnchorType.SUPPLEMENTS
+                val cycle = if (isSupp) AshwagandhaCycleCalculator.calculate(settings, date) else null
+
                 val record = DoseRecord(
                     dateIso = date.toString(),
+                    anchorType = anchor,
                     status = DoseStatus.SKIPPED,
                     loggedAtEpochMillis = System.currentTimeMillis(),
-                    ashwagandhaSkipped = true,
-                    ashwagandhaOffWeek = cycle.isOffWeek,
+                    ashwagandhaSkipped = isSupp,
+                    ashwagandhaOffWeek = cycle?.isOffWeek == true,
                     note = note.trim()
                 )
                 db.upsert(record)
                 _records.value = db.getAllDesc()
+
                 if (date == LocalDate.now()) {
-                    settingsStore.setSnoozeUntilMillis(null)
-                    notificationHelper.dismissDoseReminder()
+                    settingsStore.setSnoozeUntilMillis(anchor, null)
+                    notificationHelper.dismissAnchorReminder(anchor)
                 }
                 resyncAlarmsLocked()
             }
@@ -117,26 +132,26 @@ class DoseRepository(
             syncMutex.withLock {
                 db.upsert(record)
                 _records.value = db.getAllDesc()
-                if (record.dateIso == LocalDate.now().toString()) {
-                    settingsStore.setSnoozeUntilMillis(null)
-                    notificationHelper.dismissDoseReminder()
+                if (record.dateIso == LocalDate.now().toString() || record.anchorType.isWeekly) {
+                    settingsStore.setSnoozeUntilMillis(record.anchorType, null)
+                    notificationHelper.dismissAnchorReminder(record.anchorType)
                 }
                 resyncAlarmsLocked()
             }
         }
     }
 
-    suspend fun deleteRecord(date: LocalDate) {
+    suspend fun deleteRecord(date: LocalDate, anchor: AnchorType) {
         withContext(Dispatchers.IO) {
             syncMutex.withLock {
-                db.deleteByDate(date.toString())
+                db.delete(date.toString(), anchor)
                 _records.value = db.getAllDesc()
                 resyncAlarmsLocked()
             }
         }
     }
 
-    suspend fun snoozeNow() {
+    suspend fun snoozeAnchor(anchor: AnchorType) {
         withContext(Dispatchers.IO) {
             syncMutex.withLock {
                 val settings = settingsStore.getSettingsSnapshot()
@@ -144,8 +159,8 @@ class DoseRepository(
                     nowEpochMillis = System.currentTimeMillis(),
                     snoozeMinutes = settings.snoozeMinutes
                 )
-                settingsStore.setSnoozeUntilMillis(targetMillis)
-                notificationHelper.dismissDoseReminder()
+                settingsStore.setSnoozeUntilMillis(anchor, targetMillis)
+                notificationHelper.dismissAnchorReminder(anchor)
                 resyncAlarmsLocked()
             }
         }
@@ -160,49 +175,89 @@ class DoseRepository(
         }
     }
 
-    suspend fun handleAlarmFired(kind: ReminderKind) {
+    suspend fun handleAlarmFired(
+        hintAnchor: AnchorType?,
+        hintKind: ReminderKind?
+    ) {
         withContext(Dispatchers.IO) {
             syncMutex.withLock {
                 settingsStore.ensureInitialized()
                 val settings = settingsStore.getSettingsSnapshot()
-                val today = LocalDate.now()
+                val now = ZonedDateTime.now()
+                val nowMillis = now.toInstant().toEpochMilli()
+                val today = now.toLocalDate()
+
                 val allRecords = db.getAllDesc()
                 _records.value = allRecords
-                val todayRecord = allRecords.firstOrNull { it.dateIso == today.toString() }
 
-                // Clear expired snooze before scheduling next reminder.
-                settingsStore.setSnoozeUntilMillis(null)
+                val snoozeMap = settingsStore.getSnoozeByAnchor()
+                val lastNotifiedMap = settingsStore.getLastNotifiedByAnchor()
 
-                if (settings.remindersEnabled && todayRecord == null) {
-                    val cycle = AshwagandhaCycleCalculator.calculate(settings, today)
-                    val stats = DoseStatsCalculator.calculate(allRecords, today)
-                    notificationHelper.showDoseReminder(
+                val dueAnchors = ReminderScheduleCalculator.findDueAnchorsNow(
+                    now = now,
+                    settings = settings,
+                    records = allRecords,
+                    snoozeByAnchor = snoozeMap,
+                    lastNotifiedByAnchor = lastNotifiedMap,
+                    triggeredAnchorHint = hintAnchor,
+                    triggeredKindHint = hintKind
+                )
+
+                val cycle = AshwagandhaCycleCalculator.calculate(settings, today)
+                val bedsheet = BedsheetCycleCalculator.calculate(settings, allRecords, today)
+                val drift = DriftWarningCalculator.calculate(settings, allRecords, bedsheet, now)
+
+                for ((anchor, kind) in dueAnchors) {
+                    val anchorStats = DoseStatsCalculator.calculateForAnchor(anchor, allRecords, today, nowMillis)
+                    notificationHelper.showAnchorReminder(
+                        anchor = anchor,
                         kind = kind,
                         settings = settings,
                         cycleStatus = cycle,
-                        hoursSinceLastTaken = stats.hoursSinceLastTaken,
+                        bedsheetStatus = bedsheet,
+                        driftStatus = drift,
+                        hoursSinceLastTaken = anchorStats.hoursSinceLastTaken,
                         isTest = false
                     )
+                    settingsStore.setLastNotifiedMillis(anchor, nowMillis)
+                    // Clear expired snooze for this anchor
+                    val s = snoozeMap[anchor]
+                    if (s != null && s <= nowMillis + 60_000L) {
+                        settingsStore.setSnoozeUntilMillis(anchor, null)
+                    }
                 }
 
-                // Always schedule the next alarm (next nag, Critical Time 2, or tomorrow's Critical Time 1).
+                // Clear any stale snoozes across all anchors
+                for ((anchor, s) in snoozeMap) {
+                    if (s <= nowMillis + 60_000L) {
+                        settingsStore.setSnoozeUntilMillis(anchor, null)
+                    }
+                }
+
                 resyncAlarmsLocked()
             }
         }
     }
 
-    suspend fun sendTestNotification() {
+    suspend fun sendTestNotification(anchor: AnchorType) {
         withContext(Dispatchers.IO) {
             syncMutex.withLock {
                 val settings = settingsStore.getSettingsSnapshot()
-                val today = LocalDate.now()
-                val cycle = AshwagandhaCycleCalculator.calculate(settings, today)
+                val now = ZonedDateTime.now()
+                val today = now.toLocalDate()
                 val allRecords = db.getAllDesc()
-                val stats = DoseStatsCalculator.calculate(allRecords, today)
-                notificationHelper.showDoseReminder(
+                val cycle = AshwagandhaCycleCalculator.calculate(settings, today)
+                val bedsheet = BedsheetCycleCalculator.calculate(settings, allRecords, today)
+                val drift = DriftWarningCalculator.calculate(settings, allRecords, bedsheet, now)
+                val stats = DoseStatsCalculator.calculateForAnchor(anchor, allRecords, today)
+
+                notificationHelper.showAnchorReminder(
+                    anchor = anchor,
                     kind = ReminderKind.CRITICAL_1,
                     settings = settings,
                     cycleStatus = cycle,
+                    bedsheetStatus = bedsheet,
+                    driftStatus = drift,
                     hoursSinceLastTaken = stats.hoursSinceLastTaken,
                     isTest = true
                 )
@@ -219,13 +274,15 @@ class DoseRepository(
     private suspend fun resyncAlarmsLocked(): ScheduledReminder? {
         val settings = settingsStore.getSettingsSnapshot()
         val now = ZonedDateTime.now()
-        val todayIso = now.toLocalDate().toString()
-        val todayRecord = db.getByDate(todayIso)
-        val snoozeUntil = settingsStore.getSnoozeUntilMillis()
+        val allRecords = db.getAllDesc()
+        val snoozeMap = settingsStore.getSnoozeByAnchor()
+        val lastNotifiedMap = settingsStore.getLastNotifiedByAnchor()
+
         val scheduled = scheduler.scheduleNext(
             settings = settings,
-            todayRecord = todayRecord,
-            snoozeUntilEpochMillis = snoozeUntil,
+            records = allRecords,
+            snoozeByAnchor = snoozeMap,
+            lastNotifiedByAnchor = lastNotifiedMap,
             now = now
         )
         _nextReminder.value = scheduled

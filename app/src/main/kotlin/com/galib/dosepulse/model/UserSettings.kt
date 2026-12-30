@@ -1,5 +1,6 @@
 package com.galib.dosepulse.model
 
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -27,17 +28,50 @@ data class DailyTime(
     override fun compareTo(other: DailyTime): Int = totalMinutes.compareTo(other.totalMinutes)
 }
 
+data class AnchorScheduleConfig(
+    val enabled: Boolean,
+    val time1: DailyTime,
+    val time2: DailyTime
+) {
+    fun sortedTimes(): List<DailyTime> = listOf(time1, time2).distinct().sorted()
+}
+
 data class UserSettings(
+    // Anchor 1: Daily Supplements (2 critical daily times)
+    val supplementsEnabled: Boolean = true,
     val criticalTime1: DailyTime = DailyTime(8, 0),
     val criticalTime2: DailyTime = DailyTime(20, 0),
+
+    // Anchor 2: Daily Shower (2 critical daily times)
+    val showerEnabled: Boolean = true,
+    val showerTime1: DailyTime = DailyTime(9, 0),
+    val showerTime2: DailyTime = DailyTime(21, 0),
+
+    // Anchor 3: Healthy Home-Cooked Meal (2 critical daily times)
+    val mealEnabled: Boolean = true,
+    val mealTime1: DailyTime = DailyTime(13, 0),
+    val mealTime2: DailyTime = DailyTime(19, 30),
+
+    // Anchor 4: Change Bedsheet (once a week + daily nag once due/overdue)
+    val bedsheetEnabled: Boolean = true,
+    val bedsheetIntervalDays: Int = 7,
+    val bedsheetTargetDayOfWeek: Int = DayOfWeek.SUNDAY.value, // 1=Mon .. 7=Sun
+    val bedsheetTime1: DailyTime = DailyTime(11, 0),
+    val bedsheetTime2: DailyTime = DailyTime(18, 0),
+
+    // Global reminder & nagging controls
     val remindersEnabled: Boolean = true,
     val constantNagEnabled: Boolean = true,
     val nagIntervalMinutes: Int = 30,
     val snoozeMinutes: Int = 15,
+
+    // Ashwagandha cycling (attached to Supplements anchor)
     val ashwagandhaEnabled: Boolean = true,
     val ashwagandhaOnWeeks: Int = 4,
     val ashwagandhaOffWeeks: Int = 1,
     val ashwagandhaCycleStartIso: String = LocalDate.now().toString(),
+
+    // Stack label & appearance
     val supplementStackLabel: String = "Daily Supplements + Ashwagandha",
     val dynamicOledAccent: Boolean = false
 ) {
@@ -45,7 +79,16 @@ data class UserSettings(
         get() = runCatching { LocalDate.parse(ashwagandhaCycleStartIso) }
             .getOrElse { LocalDate.now() }
 
-    /** Returns the two critical times in ascending chronological order (deduplicated if equal). */
-    fun sortedCriticalTimes(): List<DailyTime> =
-        listOf(criticalTime1, criticalTime2).distinct().sorted()
+    val bedsheetDayOfWeek: DayOfWeek
+        get() = DayOfWeek.of(bedsheetTargetDayOfWeek.coerceIn(1, 7))
+
+    fun scheduleFor(anchor: AnchorType): AnchorScheduleConfig = when (anchor) {
+        AnchorType.SUPPLEMENTS -> AnchorScheduleConfig(supplementsEnabled, criticalTime1, criticalTime2)
+        AnchorType.SHOWER -> AnchorScheduleConfig(showerEnabled, showerTime1, showerTime2)
+        AnchorType.HOME_MEAL -> AnchorScheduleConfig(mealEnabled, mealTime1, mealTime2)
+        AnchorType.BEDSHEET -> AnchorScheduleConfig(bedsheetEnabled, bedsheetTime1, bedsheetTime2)
+    }
+
+    /** Legacy helper returning sorted critical times for Supplements. */
+    fun sortedCriticalTimes(): List<DailyTime> = scheduleFor(AnchorType.SUPPLEMENTS).sortedTimes()
 }

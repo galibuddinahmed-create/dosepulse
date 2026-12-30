@@ -1,5 +1,6 @@
 package com.galib.dosepulse.domain
 
+import com.galib.dosepulse.model.AnchorType
 import com.galib.dosepulse.model.DoseRecord
 import com.galib.dosepulse.model.DoseStats
 import com.galib.dosepulse.model.DoseStatus
@@ -8,8 +9,19 @@ import kotlin.math.roundToInt
 
 /**
  * Pure calculator for streaks, 30-day adherence, taken/skipped totals, and 24-hour elapsed tracking.
+ * Works both for a single [AnchorType] and for an aggregated list of records.
  */
 object DoseStatsCalculator {
+
+    fun calculateForAnchor(
+        anchor: AnchorType,
+        allRecords: List<DoseRecord>,
+        today: LocalDate = LocalDate.now(),
+        nowEpochMillis: Long = System.currentTimeMillis()
+    ): DoseStats {
+        val filtered = allRecords.filter { it.anchorType == anchor }
+        return calculate(filtered, today, nowEpochMillis)
+    }
 
     fun calculate(
         records: List<DoseRecord>,
@@ -76,6 +88,19 @@ object DoseStatsCalculator {
 
         val isOver24h = hoursSinceLastTaken != null && hoursSinceLastTaken >= 24.0
 
+        // Consecutive recent days skipped/missed (bounded by earliest tracked date)
+        var consecutiveMissed = 0
+        val earliestDate = records.minOfOrNull { it.date }
+        if (earliestDate != null && todayStatus != DoseStatus.TAKEN) {
+            var checkDay = if (todayStatus == DoseStatus.SKIPPED) today else today.minusDays(1)
+            while (consecutiveMissed < 14 && !checkDay.isBefore(earliestDate)) {
+                val rec = byDate[checkDay]
+                if (rec?.status == DoseStatus.TAKEN) break
+                consecutiveMissed++
+                checkDay = checkDay.minusDays(1)
+            }
+        }
+
         return DoseStats(
             currentStreakDays = currentStreak,
             longestStreakDays = longestStreak,
@@ -85,7 +110,8 @@ object DoseStatsCalculator {
             last30DaysSkipped = last30Skipped,
             last30DaysAdherencePercent = adherencePercent,
             hoursSinceLastTaken = hoursSinceLastTaken,
-            isOver24HoursSinceLastTaken = isOver24h
+            isOver24HoursSinceLastTaken = isOver24h,
+            consecutiveDaysMissedOrSkipped = consecutiveMissed
         )
     }
 }

@@ -14,7 +14,11 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.galib.dosepulse.MainActivity
 import com.galib.dosepulse.R
+import com.galib.dosepulse.model.AnchorType
 import com.galib.dosepulse.model.AshwagandhaCycleStatus
+import com.galib.dosepulse.model.BedsheetStatus
+import com.galib.dosepulse.model.DriftLevel
+import com.galib.dosepulse.model.DriftWarningStatus
 import com.galib.dosepulse.model.ReminderKind
 import com.galib.dosepulse.model.UserSettings
 import java.time.LocalDate
@@ -63,10 +67,13 @@ class NotificationHelper(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    fun showDoseReminder(
+    fun showAnchorReminder(
+        anchor: AnchorType,
         kind: ReminderKind,
         settings: UserSettings,
         cycleStatus: AshwagandhaCycleStatus,
+        bedsheetStatus: BedsheetStatus,
+        driftStatus: DriftWarningStatus,
         hoursSinceLastTaken: Double?,
         isTest: Boolean = false
     ) {
@@ -74,98 +81,211 @@ class NotificationHelper(private val context: Context) {
         ensureChannels()
 
         val dateFmt = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+        val todayLabel = LocalDate.now().format(dateFmt)
         val isOver24h = hoursSinceLastTaken != null && hoursSinceLastTaken >= 24.0
 
-        val baseTitle = when {
-            isTest -> "DosePulse Reminder Preview"
-            cycleStatus.isFirstDayOfOffWeek -> "Supplements Due • Skip Ashwagandha Week Starts!"
-            cycleStatus.isOffWeek -> "Supplements Due • Skip Ashwagandha Today"
-            kind == ReminderKind.CRITICAL_1 -> "Time for Your Daily Supplements"
-            kind == ReminderKind.CRITICAL_2 -> "2nd Critical Window — Take Supplements"
-            kind == ReminderKind.SNOOZE -> "Snooze Ended — Take Supplements"
-            kind == ReminderKind.CONSTANT_NAG && isOver24h -> "Over 24h Since Last Dose!"
-            else -> "Reminder: Daily Supplements Still Pending"
-        }
+        val title = buildTitle(
+            anchor = anchor,
+            kind = kind,
+            cycleStatus = cycleStatus,
+            bedsheetStatus = bedsheetStatus,
+            isOver24h = isOver24h,
+            isTest = isTest
+        )
 
-        val todayLabel = LocalDate.now().format(dateFmt)
-        val stackLine = "$todayLabel • ${settings.supplementStackLabel.ifBlank { "Your daily supplements" }}"
-        val ashwaLine = when {
-            !cycleStatus.enabled -> null
-            cycleStatus.isOffWeek ->
-                "Skip Ashwagandha today (Off-week Day ${cycleStatus.dayInPhase}/${cycleStatus.totalDaysInPhase}, through ${cycleStatus.currentPhaseEndDate.format(dateFmt)})."
-            cycleStatus.isFirstDayBackOn ->
-                "Ashwagandha is back ON today (new ${cycleStatus.onWeeks}-week cycle)."
-            else ->
-                "Ashwagandha ON (Day ${cycleStatus.dayInPhase}/${cycleStatus.totalDaysInPhase} • next off-week ${cycleStatus.nextOffWeekStart.format(dateFmt)})."
-        }
-
-        val elapsedLine = hoursSinceLastTaken?.let { hrs ->
-            if (hrs >= 24.0) {
-                String.format(Locale.US, "%.1f hours since your last dose.", hrs)
-            } else {
-                null
-            }
-        }
-
-        val nagLine = if (settings.constantNagEnabled && !isTest) {
-            "Will keep reminding every ${settings.nagIntervalMinutes}m until marked Taken or Skipped."
-        } else {
-            null
-        }
-
-        val shortText = when {
-            cycleStatus.isOffWeek -> "Skip Ashwagandha (Day ${cycleStatus.dayInPhase}/${cycleStatus.totalDaysInPhase}) • Tap Taken or Skip"
-            isOver24h -> "${elapsedLine ?: "Over 24h elapsed."} Tap Taken or Skip."
-            else -> "$stackLine • Tap Taken or Skip"
-        }
-
-        val expandedBody = listOfNotNull(
-            stackLine,
-            ashwaLine,
-            elapsedLine,
-            nagLine
-        ).joinToString("\n")
+        val (shortText, expandedLines) = buildBody(
+            anchor = anchor,
+            todayLabel = todayLabel,
+            dateFmt = dateFmt,
+            settings = settings,
+            cycleStatus = cycleStatus,
+            bedsheetStatus = bedsheetStatus,
+            driftStatus = driftStatus,
+            hoursSinceLastTaken = hoursSinceLastTaken,
+            isTest = isTest
+        )
 
         val openAppIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val openAppPending = PendingIntent.getActivity(
             context,
-            REQ_OPEN_APP,
+            REQ_OPEN_APP + anchor.ordinal,
             openAppIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val takenPending = buildActionPendingIntent(ReminderReceiver.ACTION_MARK_TAKEN, REQ_ACTION_TAKEN)
-        val skipPending = buildActionPendingIntent(ReminderReceiver.ACTION_MARK_SKIPPED, REQ_ACTION_SKIPPED)
-        val snoozePending = buildActionPendingIntent(ReminderReceiver.ACTION_SNOOZE, REQ_ACTION_SNOOZE)
+        val donePending = buildActionPendingIntent(
+            action = ReminderReceiver.ACTION_MARK_TAKEN,
+            anchor = anchor,
+            requestCode = anchor.requestCodeBase + 1
+        )
+        val skipPending = buildActionPendingIntent(
+            action = ReminderReceiver.ACTION_MARK_SKIPPED,
+            anchor = anchor,
+            requestCode = anchor.requestCodeBase + 2
+        )
+        val snoozePending = buildActionPendingIntent(
+            action = ReminderReceiver.ACTION_SNOOZE,
+            anchor = anchor,
+            requestCode = anchor.requestCodeBase + 3
+        )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_notification_pill)
-            .setContentTitle(baseTitle)
+            .setContentTitle(title)
             .setContentText(shortText)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(expandedBody))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(expandedLines.joinToString("\n")))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setGroup(GROUP_KEY_ANCHORS)
             .setAutoCancel(false)
             .setOnlyAlertOnce(false)
             .setContentIntent(openAppPending)
-            .addAction(0, "Taken", takenPending)
+            .addAction(0, anchor.doneLabel, donePending)
             .addAction(0, "Skip", skipPending)
             .addAction(0, "Snooze ${settings.snoozeMinutes}m", snoozePending)
             .build()
 
-        NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_REMINDER, notification)
+        NotificationManagerCompat.from(context).notify(anchor.notificationId, notification)
     }
 
-    fun dismissDoseReminder() {
-        NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID_REMINDER)
+    fun dismissAnchorReminder(anchor: AnchorType) {
+        NotificationManagerCompat.from(context).cancel(anchor.notificationId)
     }
 
-    private fun buildActionPendingIntent(action: String, requestCode: Int): PendingIntent {
+    fun dismissAllReminders() {
+        val nm = NotificationManagerCompat.from(context)
+        AnchorType.entries.forEach { nm.cancel(it.notificationId) }
+    }
+
+    private fun buildTitle(
+        anchor: AnchorType,
+        kind: ReminderKind,
+        cycleStatus: AshwagandhaCycleStatus,
+        bedsheetStatus: BedsheetStatus,
+        isOver24h: Boolean,
+        isTest: Boolean
+    ): String {
+        if (isTest) return "DosePulse Reminder Preview • ${anchor.shortTitle}"
+
+        return when (anchor) {
+            AnchorType.SUPPLEMENTS -> when {
+                cycleStatus.isFirstDayOfOffWeek -> "Supplements Due • Skip Ashwagandha Week Starts!"
+                cycleStatus.isOffWeek -> "Supplements Due • Skip Ashwagandha Today"
+                kind == ReminderKind.CRITICAL_1 -> "Take Your Daily Supplements"
+                kind == ReminderKind.CRITICAL_2 -> "2nd Window: Take Your Supplements"
+                kind == ReminderKind.SNOOZE -> "Snooze Over — Take Supplements"
+                isOver24h -> "Over 24h Since Last Supplements!"
+                else -> "Still Pending: Daily Supplements"
+            }
+
+            AnchorType.SHOWER -> when (kind) {
+                ReminderKind.CRITICAL_1 -> "Time for Your Daily Shower"
+                ReminderKind.CRITICAL_2 -> "Evening Check-In: Take a Quick Shower"
+                ReminderKind.SNOOZE -> "Snooze Over — Step Into the Shower"
+                ReminderKind.CONSTANT_NAG -> "Still Pending: Daily Shower"
+            }
+
+            AnchorType.HOME_MEAL -> when (kind) {
+                ReminderKind.CRITICAL_1 -> "Eat a Healthy Home-Cooked Meal"
+                ReminderKind.CRITICAL_2 -> "Evening Window: Home-Cooked Meal"
+                ReminderKind.SNOOZE -> "Snooze Over — Eat a Home-Cooked Meal"
+                ReminderKind.CONSTANT_NAG -> "Still Pending: Home-Cooked Meal"
+            }
+
+            AnchorType.BEDSHEET -> when {
+                bedsheetStatus.daysOverdue >= 2 -> "Bedsheet Overdue (${bedsheetStatus.daysOverdue}d) — Fresh Sheets Time"
+                bedsheetStatus.daysOverdue == 1 -> "Bedsheet Change Overdue by 1 Day"
+                kind == ReminderKind.SNOOZE -> "Snooze Over — Change Your Bedsheet"
+                kind == ReminderKind.CONSTANT_NAG -> "Still Pending: Weekly Bedsheet Change"
+                else -> "Weekly Reset: Change Your Bedsheet"
+            }
+        }
+    }
+
+    private fun buildBody(
+        anchor: AnchorType,
+        todayLabel: String,
+        dateFmt: DateTimeFormatter,
+        settings: UserSettings,
+        cycleStatus: AshwagandhaCycleStatus,
+        bedsheetStatus: BedsheetStatus,
+        driftStatus: DriftWarningStatus,
+        hoursSinceLastTaken: Double?,
+        isTest: Boolean
+    ): Pair<String, List<String>> {
+        val lines = mutableListOf<String>()
+        val shortText: String
+
+        when (anchor) {
+            AnchorType.SUPPLEMENTS -> {
+                val stack = settings.supplementStackLabel.ifBlank { "Your daily supplements" }
+                lines += "$todayLabel • $stack"
+                if (cycleStatus.enabled) {
+                    if (cycleStatus.isOffWeek) {
+                        lines += "Skip Ashwagandha today (Off-week Day ${cycleStatus.dayInPhase}/${cycleStatus.totalDaysInPhase}, through ${cycleStatus.currentPhaseEndDate.format(dateFmt)})."
+                    } else if (cycleStatus.isFirstDayBackOn) {
+                        lines += "Ashwagandha is back ON today (new ${cycleStatus.onWeeks}-week cycle)."
+                    }
+                }
+                if (hoursSinceLastTaken != null && hoursSinceLastTaken >= 24.0) {
+                    lines += String.format(Locale.US, "%.1f hours since last taken.", hoursSinceLastTaken)
+                }
+                shortText = if (cycleStatus.isOffWeek) {
+                    "Skip Ashwagandha (Day ${cycleStatus.dayInPhase}/${cycleStatus.totalDaysInPhase}) • Tap ${anchor.doneLabel} or Skip"
+                } else {
+                    "Protect your baseline • Tap ${anchor.doneLabel} or Skip"
+                }
+            }
+
+            AnchorType.SHOWER -> {
+                lines += "$todayLabel • Daily Shower Anchor"
+                lines += "Even a quick 3-minute warm shower breaks inertia and lowers anxiety."
+                shortText = "Even a 3-minute shower counts • Tap ${anchor.doneLabel} or Skip"
+            }
+
+            AnchorType.HOME_MEAL -> {
+                lines += "$todayLabel • Healthy Home-Cooked Meal Anchor"
+                lines += "Feed yourself one simple, nourishing home-cooked meal today — keep it easy, not fancy."
+                shortText = "One simple home-cooked meal today • Tap ${anchor.doneLabel} or Skip"
+            }
+
+            AnchorType.BEDSHEET -> {
+                lines += "$todayLabel • Weekly Bedsheet Reset"
+                lines += if (bedsheetStatus.daysOverdue > 0) {
+                    "Overdue by ${bedsheetStatus.daysOverdue} day${if (bedsheetStatus.daysOverdue == 1) "" else "s"}. Fresh sheets reset your space and sleep."
+                } else {
+                    "Weekly sheet change is due today. Fresh sheets make mornings noticeably lighter."
+                }
+                shortText = if (bedsheetStatus.daysOverdue > 0) {
+                    "Overdue by ${bedsheetStatus.daysOverdue}d • Tap ${anchor.doneLabel} or Skip"
+                } else {
+                    "Weekly sheet reset due • Tap ${anchor.doneLabel} or Skip"
+                }
+            }
+        }
+
+        if (driftStatus.level == DriftLevel.SLIP_ALERT && !isTest) {
+            lines += "Slip warning active (${driftStatus.signals.size} signals) — start with this one small win."
+        }
+
+        if (settings.constantNagEnabled && !isTest) {
+            lines += "Will keep nudging every ${settings.nagIntervalMinutes}m until marked Done or Skipped."
+        }
+
+        return shortText to lines
+    }
+
+    private fun buildActionPendingIntent(
+        action: String,
+        anchor: AnchorType,
+        requestCode: Int
+    ): PendingIntent {
         val intent = Intent(context, ReminderReceiver::class.java).apply {
             this.action = action
+            putExtra(ReminderReceiver.EXTRA_ANCHOR_TYPE, anchor.dbValue)
         }
         return PendingIntent.getBroadcast(
             context,
@@ -178,11 +298,7 @@ class NotificationHelper(private val context: Context) {
     companion object {
         const val CHANNEL_REMINDERS = "dose_reminders"
         const val CHANNEL_CYCLE = "ashwagandha_cycle"
-        const val NOTIFICATION_ID_REMINDER = 4101
-
+        private const val GROUP_KEY_ANCHORS = "com.galib.dosepulse.ANCHOR_REMINDERS"
         private const val REQ_OPEN_APP = 3001
-        private const val REQ_ACTION_TAKEN = 2001
-        private const val REQ_ACTION_SKIPPED = 2002
-        private const val REQ_ACTION_SNOOZE = 2003
     }
 }

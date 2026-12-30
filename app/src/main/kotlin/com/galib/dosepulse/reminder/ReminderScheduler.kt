@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.galib.dosepulse.domain.ReminderScheduleCalculator
+import com.galib.dosepulse.model.AnchorType
 import com.galib.dosepulse.model.DoseRecord
 import com.galib.dosepulse.model.ScheduledReminder
 import com.galib.dosepulse.model.UserSettings
@@ -26,17 +27,19 @@ class ReminderScheduler(private val context: Context) {
 
     fun scheduleNext(
         settings: UserSettings,
-        todayRecord: DoseRecord?,
-        snoozeUntilEpochMillis: Long? = null,
+        records: List<DoseRecord>,
+        snoozeByAnchor: Map<AnchorType, Long> = emptyMap(),
+        lastNotifiedByAnchor: Map<AnchorType, Long> = emptyMap(),
         now: ZonedDateTime = ZonedDateTime.now()
     ): ScheduledReminder? {
         cancelAll()
 
-        val next = ReminderScheduleCalculator.computeNextReminder(
+        val next = ReminderScheduleCalculator.computeNextAlarmAcrossAnchors(
             now = now,
             settings = settings,
-            todayRecord = todayRecord,
-            snoozeUntilEpochMillis = snoozeUntilEpochMillis
+            records = records,
+            snoozeByAnchor = snoozeByAnchor,
+            lastNotifiedByAnchor = lastNotifiedByAnchor
         ) ?: return null
 
         val pendingIntent = buildAlarmPendingIntent(next)
@@ -57,7 +60,6 @@ class ReminderScheduler(private val context: Context) {
                 )
             }
         } catch (_: SecurityException) {
-            // Safe fallback if exact alarm permission was revoked mid-flight.
             alarmManager.setAndAllowWhileIdle(
                 AlarmManager.RTC_WAKEUP,
                 triggerAtMillis,
@@ -87,6 +89,7 @@ class ReminderScheduler(private val context: Context) {
     private fun buildAlarmPendingIntent(reminder: ScheduledReminder): PendingIntent {
         val intent = Intent(context, ReminderReceiver::class.java).apply {
             action = ReminderReceiver.ACTION_REMINDER_TRIGGER
+            putExtra(ReminderReceiver.EXTRA_ANCHOR_TYPE, reminder.anchorType.dbValue)
             putExtra(ReminderReceiver.EXTRA_REMINDER_KIND, reminder.kind.wireValue)
             putExtra(ReminderReceiver.EXTRA_FOR_DATE, reminder.forDate.toString())
         }

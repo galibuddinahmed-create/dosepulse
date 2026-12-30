@@ -1,5 +1,6 @@
 package com.galib.dosepulse.domain
 
+import com.galib.dosepulse.model.AnchorType
 import com.galib.dosepulse.model.DoseRecord
 import com.galib.dosepulse.model.DoseStatus
 import org.junit.Assert.assertEquals
@@ -10,8 +11,8 @@ import java.time.LocalDate
 
 class DoseStatsCalculatorTest {
 
-    private val today = LocalDate.of(2026, 12, 29)
-    private val nowMillis = 1_798_530_000_000L
+    private val today = LocalDate.of(2026, 12, 30)
+    private val nowMillis = 1_798_616_400_000L
 
     @Test
     fun emptyRecords_returnsZeroStats() {
@@ -27,9 +28,9 @@ class DoseStatsCalculatorTest {
     @Test
     fun pendingToday_preservesStreakEndingYesterday() {
         val records = listOf(
-            DoseRecord(today.minusDays(1).toString(), DoseStatus.TAKEN, nowMillis - 20 * 3_600_000L),
-            DoseRecord(today.minusDays(2).toString(), DoseStatus.TAKEN, nowMillis - 44 * 3_600_000L),
-            DoseRecord(today.minusDays(3).toString(), DoseStatus.TAKEN, nowMillis - 68 * 3_600_000L)
+            DoseRecord(today.minusDays(1).toString(), AnchorType.SUPPLEMENTS, DoseStatus.TAKEN, nowMillis - 20 * 3_600_000L),
+            DoseRecord(today.minusDays(2).toString(), AnchorType.SUPPLEMENTS, DoseStatus.TAKEN, nowMillis - 44 * 3_600_000L),
+            DoseRecord(today.minusDays(3).toString(), AnchorType.SUPPLEMENTS, DoseStatus.TAKEN, nowMillis - 68 * 3_600_000L)
         )
         val stats = DoseStatsCalculator.calculate(records, today, nowMillis)
         assertEquals(3, stats.currentStreakDays)
@@ -43,9 +44,9 @@ class DoseStatsCalculatorTest {
     @Test
     fun skippedToday_resetsCurrentStreakAndCountsInSkippedTotal() {
         val records = listOf(
-            DoseRecord(today.toString(), DoseStatus.SKIPPED, nowMillis - 1_000L, note = "Fasting"),
-            DoseRecord(today.minusDays(1).toString(), DoseStatus.TAKEN, nowMillis - 26 * 3_600_000L),
-            DoseRecord(today.minusDays(2).toString(), DoseStatus.TAKEN, nowMillis - 50 * 3_600_000L)
+            DoseRecord(today.toString(), AnchorType.SHOWER, DoseStatus.SKIPPED, nowMillis - 1_000L, note = "Low energy"),
+            DoseRecord(today.minusDays(1).toString(), AnchorType.SHOWER, DoseStatus.TAKEN, nowMillis - 26 * 3_600_000L),
+            DoseRecord(today.minusDays(2).toString(), AnchorType.SHOWER, DoseStatus.TAKEN, nowMillis - 50 * 3_600_000L)
         )
         val stats = DoseStatsCalculator.calculate(records, today, nowMillis)
         assertEquals(0, stats.currentStreakDays)
@@ -54,5 +55,21 @@ class DoseStatsCalculatorTest {
         assertEquals(1, stats.totalSkipped)
         assertEquals(67, stats.last30DaysAdherencePercent)
         assertTrue(stats.isOver24HoursSinceLastTaken)
+    }
+
+    @Test
+    fun calculateForAnchor_isolatesPerAnchorMetrics() {
+        val mixed = listOf(
+            DoseRecord(today.toString(), AnchorType.SUPPLEMENTS, DoseStatus.TAKEN, nowMillis - 1_000L),
+            DoseRecord(today.toString(), AnchorType.SHOWER, DoseStatus.SKIPPED, nowMillis - 1_000L),
+            DoseRecord(today.toString(), AnchorType.HOME_MEAL, DoseStatus.TAKEN, nowMillis - 1_000L)
+        )
+        val suppStats = DoseStatsCalculator.calculateForAnchor(AnchorType.SUPPLEMENTS, mixed, today, nowMillis)
+        val showerStats = DoseStatsCalculator.calculateForAnchor(AnchorType.SHOWER, mixed, today, nowMillis)
+
+        assertEquals(1, suppStats.totalTaken)
+        assertEquals(0, suppStats.totalSkipped)
+        assertEquals(0, showerStats.totalTaken)
+        assertEquals(1, showerStats.totalSkipped)
     }
 }

@@ -41,12 +41,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.galib.dosepulse.domain.AshwagandhaCycleCalculator
+import com.galib.dosepulse.model.AnchorType
 import com.galib.dosepulse.model.DoseRecord
 import com.galib.dosepulse.model.DoseStatus
 import com.galib.dosepulse.ui.DosePulseUiState
-import com.galib.dosepulse.ui.HistoryFilter
+import com.galib.dosepulse.ui.HistoryStatusFilter
 import com.galib.dosepulse.ui.components.OledCard
 import com.galib.dosepulse.ui.components.StatusPill
+import com.galib.dosepulse.ui.components.accentColor
+import com.galib.dosepulse.ui.components.accentContainerColor
+import com.galib.dosepulse.ui.components.icon
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -56,17 +60,20 @@ import java.util.Locale
 @Composable
 fun HistoryScreen(
     state: DosePulseUiState,
-    onFilterSelected: (HistoryFilter) -> Unit,
+    onAnchorFilterSelected: (AnchorType?) -> Unit,
+    onStatusFilterSelected: (HistoryStatusFilter) -> Unit,
     onEditRecord: (DoseRecord) -> Unit,
-    onQuickLogPastDay: (LocalDate) -> Unit,
+    onQuickLogDate: (LocalDate) -> Unit,
     contentPadding: PaddingValues
 ) {
     val dateFmt = remember { DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault()) }
     val timeFmt = remember { DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()) }
-    val recordByDate = remember(state.records) { state.records.associateBy { it.date } }
+    val recordsByDate = remember(state.records) { state.records.groupBy { it.date } }
     val last28Days = remember(state.today) {
         (27 downTo 0).map { offset -> state.today.minusDays(offset.toLong()) }
     }
+    val selectedAnchor = state.historyAnchorFilter
+    val stats = state.activeStats
 
     LazyColumn(
         modifier = Modifier
@@ -95,16 +102,44 @@ fun HistoryScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Every Taken & Skipped dose logged",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = "Track Done & Skipped patterns across all 4 anchors",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 TextButton(
-                    onClick = { onQuickLogPastDay(state.today.minusDays(1)) }
+                    onClick = { onQuickLogDate(state.today.minusDays(1)) }
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text(" Log Yesterday")
+                    Text(" Log Day")
+                }
+            }
+        }
+
+        // Anchor Filter Row
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    FilterChip(
+                        selected = selectedAnchor == null,
+                        onClick = { onAnchorFilterSelected(null) },
+                        label = { Text("All Anchors") }
+                    )
+                }
+                items(AnchorType.entries) { anchor ->
+                    FilterChip(
+                        selected = selectedAnchor == anchor,
+                        onClick = { onAnchorFilterSelected(anchor) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = anchor.icon(),
+                                contentDescription = null,
+                                tint = anchor.accentColor(),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text(anchor.shortTitle) }
+                    )
                 }
             }
         }
@@ -116,26 +151,26 @@ fun HistoryScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 StatTile(
-                    label = "Streak",
-                    value = "${state.stats.currentStreakDays}d",
-                    accent = MaterialTheme.colorScheme.primary,
+                    label = if (selectedAnchor == null) "Active Streak" else "Streak",
+                    value = "${stats.currentStreakDays}d",
+                    accent = selectedAnchor?.accentColor() ?: MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
                 StatTile(
                     label = "30d Rate",
-                    value = "${state.stats.last30DaysAdherencePercent}%",
+                    value = "${stats.last30DaysAdherencePercent}%",
                     accent = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.weight(1f)
                 )
                 StatTile(
-                    label = "Taken",
-                    value = "${state.stats.totalTaken}",
+                    label = "Done",
+                    value = "${stats.totalTaken}",
                     accent = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
                 StatTile(
                     label = "Skipped",
-                    value = "${state.stats.totalSkipped}",
+                    value = "${stats.totalSkipped}",
                     accent = MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f)
                 )
@@ -151,14 +186,14 @@ fun HistoryScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Last 28 Days",
-                        style = MaterialTheme.typography.titleMedium,
+                        text = if (selectedAnchor == null) "Last 28 Days (All)" else "Last 28 Days (${selectedAnchor.shortTitle})",
+                        style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        LegendDot(color = MaterialTheme.colorScheme.primary, label = "Taken")
-                        LegendDot(color = MaterialTheme.colorScheme.error, label = "Skipped")
-                        LegendDot(color = MaterialTheme.colorScheme.secondary, label = "Off-wk")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LegendDot(color = selectedAnchor?.accentColor() ?: MaterialTheme.colorScheme.primary, label = "Done")
+                        LegendDot(color = MaterialTheme.colorScheme.error, label = "Skip")
+                        LegendDot(color = MaterialTheme.colorScheme.secondary, label = "Ashwa")
                     }
                 }
 
@@ -171,24 +206,60 @@ fun HistoryScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             week.forEach { day ->
-                                val rec = recordByDate[day]
+                                val dayRecs = recordsByDate[day].orEmpty()
                                 val cycle = AshwagandhaCycleCalculator.calculate(state.settings, day)
-                                val bg = when (rec?.status) {
-                                    DoseStatus.TAKEN -> MaterialTheme.colorScheme.primaryContainer
-                                    DoseStatus.SKIPPED -> MaterialTheme.colorScheme.errorContainer
-                                    null -> MaterialTheme.colorScheme.surfaceContainerLow
+                                val bedsheetDone = dayRecs.any { it.anchorType == AnchorType.BEDSHEET && it.status == DoseStatus.TAKEN }
+
+                                val (bg, border, textColor) = if (selectedAnchor != null) {
+                                    val rec = dayRecs.firstOrNull { it.anchorType == selectedAnchor }
+                                    val acc = selectedAnchor.accentColor()
+                                    val accBg = selectedAnchor.accentContainerColor()
+                                    when (rec?.status) {
+                                        DoseStatus.TAKEN -> Triple(accBg, acc.copy(alpha = 0.65f), acc)
+                                        DoseStatus.SKIPPED -> Triple(
+                                            MaterialTheme.colorScheme.errorContainer,
+                                            MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
+                                            MaterialTheme.colorScheme.error
+                                        )
+                                        null -> Triple(
+                                            MaterialTheme.colorScheme.surfaceContainerLow,
+                                            MaterialTheme.colorScheme.outlineVariant,
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                } else {
+                                    val dailyDone = dayRecs.count { it.anchorType.isDaily && it.status == DoseStatus.TAKEN }
+                                    val anySkip = dayRecs.any { it.status == DoseStatus.SKIPPED }
+                                    when {
+                                        dailyDone >= 3 -> Triple(
+                                            MaterialTheme.colorScheme.primaryContainer,
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
+                                            MaterialTheme.colorScheme.primary
+                                        )
+                                        dailyDone == 2 -> Triple(
+                                            MaterialTheme.colorScheme.tertiaryContainer,
+                                            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.65f),
+                                            MaterialTheme.colorScheme.tertiary
+                                        )
+                                        dailyDone == 1 -> Triple(
+                                            MaterialTheme.colorScheme.secondaryContainer,
+                                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f),
+                                            MaterialTheme.colorScheme.secondary
+                                        )
+                                        anySkip -> Triple(
+                                            MaterialTheme.colorScheme.errorContainer,
+                                            MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
+                                            MaterialTheme.colorScheme.error
+                                        )
+                                        else -> Triple(
+                                            MaterialTheme.colorScheme.surfaceContainerLow,
+                                            MaterialTheme.colorScheme.outlineVariant,
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
-                                val border = when {
-                                    day == state.today -> MaterialTheme.colorScheme.onSurface
-                                    rec?.status == DoseStatus.TAKEN -> MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                                    rec?.status == DoseStatus.SKIPPED -> MaterialTheme.colorScheme.error.copy(alpha = 0.7f)
-                                    else -> MaterialTheme.colorScheme.outlineVariant
-                                }
-                                val textColor = when (rec?.status) {
-                                    DoseStatus.TAKEN -> MaterialTheme.colorScheme.primary
-                                    DoseStatus.SKIPPED -> MaterialTheme.colorScheme.error
-                                    null -> MaterialTheme.colorScheme.onSurfaceVariant
-                                }
+
+                                val finalBorder = if (day == state.today) MaterialTheme.colorScheme.onSurface else border
 
                                 Surface(
                                     modifier = Modifier
@@ -196,15 +267,16 @@ fun HistoryScreen(
                                         .aspectRatio(1f)
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable {
-                                            if (rec != null) {
-                                                onEditRecord(rec)
+                                            if (selectedAnchor != null) {
+                                                val rec = dayRecs.firstOrNull { it.anchorType == selectedAnchor }
+                                                if (rec != null) onEditRecord(rec) else onQuickLogDate(day)
                                             } else {
-                                                onQuickLogPastDay(day)
+                                                onQuickLogDate(day)
                                             }
                                         },
                                     shape = RoundedCornerShape(10.dp),
                                     color = bg,
-                                    border = BorderStroke(if (day == state.today) 1.5.dp else 1.dp, border)
+                                    border = BorderStroke(if (day == state.today) 1.5.dp else 1.dp, finalBorder)
                                 ) {
                                     Box(modifier = Modifier.fillMaxSize()) {
                                         Text(
@@ -223,6 +295,16 @@ fun HistoryScreen(
                                                     .background(MaterialTheme.colorScheme.secondary)
                                             )
                                         }
+                                        if (bedsheetDone && selectedAnchor == null) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .padding(4.dp)
+                                                    .size(5.dp)
+                                                    .clip(CircleShape)
+                                                    .background(AnchorType.BEDSHEET.accentColor())
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -232,13 +314,13 @@ fun HistoryScreen(
             }
         }
 
-        // Filter Chips
+        // Status Filter Chips
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(HistoryFilter.entries) { filter ->
+                items(HistoryStatusFilter.entries) { filter ->
                     FilterChip(
-                        selected = state.historyFilter == filter,
-                        onClick = { onFilterSelected(filter) },
+                        selected = state.historyStatusFilter == filter,
+                        onClick = { onStatusFilterSelected(filter) },
                         label = { Text(filter.label) }
                     )
                 }
@@ -264,16 +346,12 @@ fun HistoryScreen(
                             modifier = Modifier.size(32.dp)
                         )
                         Text(
-                            text = if (state.records.isEmpty()) {
-                                "No records yet"
-                            } else {
-                                "No matching records"
-                            },
+                            text = if (state.records.isEmpty()) "No records yet" else "No matching records",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "When you mark supplements Taken or Skipped, every entry appears here with timestamps and notes.",
+                            text = "Every Done or Skipped anchor entry is logged here so you can spot patterns early.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -281,16 +359,17 @@ fun HistoryScreen(
                 }
             }
         } else {
-            items(items = displayed, key = { it.dateIso }) { record ->
-                val isTaken = record.status == DoseStatus.TAKEN
-                val accent = if (isTaken) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                val badgeBg = if (isTaken) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer
+            items(items = displayed, key = { it.stableKey }) { record ->
+                val isDone = record.status == DoseStatus.TAKEN
+                val anchor = record.anchorType
+                val accent = if (isDone) anchor.accentColor() else MaterialTheme.colorScheme.error
+                val badgeBg = if (isDone) anchor.accentContainerColor() else MaterialTheme.colorScheme.errorContainer
                 val loggedTime = Instant.ofEpochMilli(record.loggedAtEpochMillis)
                     .atZone(ZoneId.systemDefault())
                     .format(timeFmt)
 
                 OledCard(
-                    borderColor = if (isTaken) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
+                    borderColor = if (isDone) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
                     onClick = { onEditRecord(record) }
                 ) {
                     Row(
@@ -298,27 +377,48 @@ fun HistoryScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = record.date.format(dateFmt),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Logged $loggedTime",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(anchor.accentContainerColor()),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = anchor.icon(),
+                                    contentDescription = null,
+                                    tint = anchor.accentColor(),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "${anchor.shortTitle} • ${record.date.format(dateFmt)}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Logged $loggedTime",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
+
                         StatusPill(
-                            text = if (isTaken) "TAKEN" else "SKIPPED",
+                            text = if (isDone) anchor.doneLabel.uppercase(Locale.getDefault()) else "SKIPPED",
                             containerColor = badgeBg,
                             contentColor = accent,
-                            icon = if (isTaken) Icons.Rounded.CheckCircle else Icons.Rounded.Block
+                            icon = if (isDone) Icons.Rounded.CheckCircle else Icons.Rounded.Block
                         )
                     }
 
-                    if (record.ashwagandhaOffWeek || (isTaken && record.ashwagandhaSkipped)) {
+                    if (anchor == AnchorType.SUPPLEMENTS && (record.ashwagandhaOffWeek || (isDone && record.ashwagandhaSkipped))) {
                         Spacer(Modifier.height(8.dp))
                         StatusPill(
                             text = if (record.ashwagandhaOffWeek) {
@@ -360,7 +460,7 @@ private fun StatTile(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 12.dp, horizontal = 10.dp),
+            modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(

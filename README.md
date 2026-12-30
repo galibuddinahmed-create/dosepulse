@@ -1,29 +1,24 @@
-# DosePulse
+# DosePulse — Depression & Anxiety Avoidance Anchors
 
-Personal-use, offline-first Android supplement reminder & tracker built with **Jetpack Compose**, **Material 3**, and **True OLED Dark Mode (`#000000`)**.
+Personal-use, offline-first Android app built with **Jetpack Compose**, **Material 3**, and **True OLED Dark Mode (`#000000`)** to catch early depression/anxiety drift before avoidance snowballs.
 
-## Features
+## 4 Core Anti-Avoidance Anchors
 
-- **Once-Every-24h Supplement Reminders with 2 Critical Daily Times**
-  - Configure the **2 critical times** in the day when you usually take your supplements (Material 3 `TimePicker`).
-  - **Constant Follow-Up (Nag) Mode**: Keeps reminding you at a configurable interval (`15m`, `30m`, `45m`, or `60m`) after Critical Time 1 until you mark today **Taken** or **Skipped** — then automatically pauses until tomorrow's Critical Time 1.
-  - **24-Hour Overdue Escalation**: Tracks exact elapsed hours since your last taken dose and escalates notifications once 24 hours have passed.
-  - **Actionable Notifications**: Tap **Taken**, **Skip**, or **Snooze** directly from the notification shade without opening the app.
-  - Survives reboots, time/timezone changes, and exact-alarm permission changes (`BOOT_COMPLETED`, `TIME_SET`, `TIMEZONE_CHANGED`).
-- **Full Taken & Skipped Record (SQLite)**
-  - Selecting **Skip** (in-app with an optional reason or directly from a notification) saves an explicit `SKIPPED` entry in your permanent Record.
-  - Includes 28-day visual OLED heatmap, streak & 30-day adherence stats, filter chips (`All`, `Taken`, `Skipped`, `Ashwa Off`), past-day backfilling, and tap-to-edit entries.
-- **Configurable Ashwagandha Cycling**
-  - Automatically reminds you to **skip Ashwagandha for 1 week every 4 weeks** (default: 4 weeks ON → 1 week OFF, 35-day cycle).
-  - Fully configurable in Settings: adjust **Weeks ON** (`1–12`), **Weeks OFF** (`1–4`), and **Cycle Start Date** (Material 3 `DatePicker`), with live preview of upcoming off-weeks.
-  - During an off-week, both the **Today** screen and every **reminder notification** prominently warn you to skip Ashwagandha, and logged doses automatically tag Ashwagandha as skipped.
-- **True OLED Dark Mode & Material 3**
-  - Pure `#000000` background, navigation bar, and window launch theme (zero white flash).
-  - High-contrast OLED semantic accents (Emerald, Amber, Rose, Sky) with an optional **Material You Dynamic Accent** toggle that preserves pure `#000000` OLED surfaces.
+1. **Daily Supplements** (every 24h) — 2 configurable critical daily times + configurable **Ashwagandha cycling** (default 4 weeks ON → 1 week OFF) with off-week warnings on Home and in every notification.
+2. **Daily Shower** (every day) — 2 configurable reminder windows + persistent follow-up nagging until done or skipped.
+3. **Healthy Home-Cooked Meal** (at least 1/day) — 2 configurable reminder windows + persistent follow-up nagging until done or skipped.
+4. **Change Bedsheet** (once every week) — configurable cadence (default 7 days) and target day of week, with a 7-day freshness bar and daily nagging once due/overdue.
+
+## Key Capabilities
+
+- **Depression & Anxiety Drift Radar**: Detects early warning signals across all 4 anchors (skips today, multi-day gaps, overdue bedsheet, evening 0-anchor stall) and surfaces a supportive, zero-shame 1-tap **"Quick Win"** for the lowest-friction pending anchor.
+- **Independent Constant Nagging**: Each pending anchor tracks its own follow-up cadence (`15m / 30m / 45m / 60m` or off) with individual actionable notifications (**Done / Skip / Snooze**) so completing one anchor never silences another.
+- **Full SQLite Record**: Every **Done** and **Skipped** entry (with optional reasons/notes) is persisted locally (`anchor_records`, safely migrated from v1 `dose_records`), filterable by anchor and status, with a 28-day OLED heatmap and tap-to-edit history.
+- **True OLED Dark Mode (`#000000`) & Material 3**: Pure black surfaces with distinct high-contrast per-anchor accents (Emerald, Sky, Coral, Violet) and optional Material You dynamic accents.
 
 ## Download
 
-Grab the latest signed APK from [Releases](https://github.com/galibuddinahmed-create/dosepulse/releases).
+Grab the signed APK from [Releases](https://github.com/galibuddinahmed-create/dosepulse/releases).
 
 - **Package ID:** `com.galib.dosepulse`
 - **Minimum Android:** Android 8.0 (API 26)

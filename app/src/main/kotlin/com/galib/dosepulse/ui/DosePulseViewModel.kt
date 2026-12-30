@@ -5,12 +5,18 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.galib.dosepulse.data.DoseRepository
 import com.galib.dosepulse.domain.AshwagandhaCycleCalculator
+import com.galib.dosepulse.domain.BedsheetCycleCalculator
 import com.galib.dosepulse.domain.DoseStatsCalculator
+import com.galib.dosepulse.domain.DriftWarningCalculator
 import com.galib.dosepulse.domain.ReminderScheduleCalculator
+import com.galib.dosepulse.model.AnchorType
 import com.galib.dosepulse.model.AshwagandhaCycleStatus
+import com.galib.dosepulse.model.BedsheetStatus
 import com.galib.dosepulse.model.DailyTime
 import com.galib.dosepulse.model.DoseRecord
 import com.galib.dosepulse.model.DoseStats
+import com.galib.dosepulse.model.DoseStatus
+import com.galib.dosepulse.model.DriftWarningStatus
 import com.galib.dosepulse.model.ScheduledReminder
 import com.galib.dosepulse.model.UserSettings
 import kotlinx.coroutines.delay
@@ -24,12 +30,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZonedDateTime
 
-enum class HistoryFilter(val label: String) {
+enum class HistoryStatusFilter(val label: String) {
     ALL("All"),
-    TAKEN("Taken"),
+    DONE("Done"),
     SKIPPED("Skipped"),
     ASHWA_OFF("Ashwa Off")
 }
@@ -39,19 +46,34 @@ data class DosePulseUiState(
     val now: ZonedDateTime = ZonedDateTime.now(),
     val settings: UserSettings = UserSettings(),
     val records: List<DoseRecord> = emptyList(),
-    val todayRecord: DoseRecord? = null,
+    val todayRecordsByAnchor: Map<AnchorType, DoseRecord> = emptyMap(),
+    val statsByAnchor: Map<AnchorType, DoseStats> = emptyMap(),
+    val overallStats: DoseStats = DoseStatsCalculator.calculate(emptyList()),
     val cycleStatus: AshwagandhaCycleStatus = AshwagandhaCycleCalculator.calculate(UserSettings()),
-    val stats: DoseStats = DoseStatsCalculator.calculate(emptyList()),
+    val bedsheetStatus: BedsheetStatus = BedsheetCycleCalculator.calculate(UserSettings(), emptyList()),
+    val driftStatus: DriftWarningStatus = DriftWarningCalculator.calculate(
+        UserSettings(),
+        emptyList(),
+        BedsheetCycleCalculator.calculate(UserSettings(), emptyList())
+    ),
     val nextReminder: ScheduledReminder? = null,
-    val snoozeUntilMillis: Long? = null,
-    val historyFilter: HistoryFilter = HistoryFilter.ALL
+    val nextReminderByAnchor: Map<AnchorType, ScheduledReminder?> = emptyMap(),
+    val historyAnchorFilter: AnchorType? = null,
+    val historyStatusFilter: HistoryStatusFilter = HistoryStatusFilter.ALL
 ) {
+    val activeStats: DoseStats
+        get() = historyAnchorFilter?.let { statsByAnchor[it] } ?: overallStats
+
     val filteredRecords: List<DoseRecord>
-        get() = when (historyFilter) {
-            HistoryFilter.ALL -> records
-            HistoryFilter.TAKEN -> records.filter { it.status == com.galib.dosepulse.model.DoseStatus.TAKEN }
-            HistoryFilter.SKIPPED -> records.filter { it.status == com.galib.dosepulse.model.DoseStatus.SKIPPED }
-            HistoryFilter.ASHWA_OFF -> records.filter { it.ashwagandhaOffWeek || it.ashwagandhaSkipped }
+        get() = records.filter { rec ->
+            val anchorMatches = historyAnchorFilter == null || rec.anchorType == historyAnchorFilter
+            val statusMatches = when (historyStatusFilter) {
+                HistoryStatusFilter.ALL -> true
+                HistoryStatusFilter.DONE -> rec.status == DoseStatus.TAKEN
+                HistoryStatusFilter.SKIPPED -> rec.status == DoseStatus.SKIPPED
+                HistoryStatusFilter.ASHWA_OFF -> rec.ashwagandhaOffWeek || rec.ashwagandhaSkipped
+            }
+            anchorMatches && statusMatches
         }
 }
 
@@ -59,12 +81,12 @@ class DosePulseViewModel(
     private val repository: DoseRepository
 ) : ViewModel() {
 
-    private val historyFilter = MutableStateFlow(HistoryFilter.ALL)
+    private val historyAnchorFilter = MutableStateFlow<AnchorType?>(null)
+    private val historyStatusFilter = MutableStateFlow(HistoryStatusFilter.ALL)
 
-    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 6)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
-    // Live 30-second ticker so countdowns, 24h elapsed hours, and midnight rollovers stay fresh.
     private val clockTickFlow = flow {
         while (true) {
             emit(ZonedDateTime.now())
@@ -72,22 +94,51 @@ class DosePulseViewModel(
         }
     }
 
+    private val filtersFlow = combine(historyAnchorFilter, historyStatusFilter) { a, s -> a to s }
+    private val runtimeMapsFlow = combine(
+        repository.snoozeByAnchorFlow,
+        repository.lastNotifiedByAnchorFlow
+    ) { snooze, lastNotified -> snooze to lastNotified }
+
     val uiState: StateFlow<DosePulseUiState> = combine(
         repository.settingsFlow,
         repository.recordsFlow,
-        repository.snoozeUntilMillisFlow,
-        historyFilter,
+        runtimeMapsFlow,
+        filtersFlow,
         clockTickFlow
-    ) { settings, records, snoozeUntil, filter, now ->
+    ) { settings, records, (snoozeMap, lastNotifiedMap), (anchorFilter, statusFilter), now ->
         val today = now.toLocalDate()
-        val todayRecord = records.firstOrNull { it.dateIso == today.toString() }
+        val nowMillis = now.toInstant().toEpochMilli()
+
+        val todayByAnchor = records
+            .filter { it.dateIso == today.toString() }
+            .associateBy { it.anchorType }
+
+        val statsByAnchor = AnchorType.entries.associateWith { anchor ->
+            DoseStatsCalculator.calculateForAnchor(anchor, records, today, nowMillis)
+        }
+
+        val overallStats = DoseStatsCalculator.calculate(records, today, nowMillis)
         val cycle = AshwagandhaCycleCalculator.calculate(settings, today)
-        val stats = DoseStatsCalculator.calculate(records, today, now.toInstant().toEpochMilli())
-        val nextReminder = ReminderScheduleCalculator.computeNextReminder(
+        val bedsheet = BedsheetCycleCalculator.calculate(settings, records, today)
+        val drift = DriftWarningCalculator.calculate(settings, records, bedsheet, now)
+
+        val nextByAnchor = AnchorType.entries.associateWith { anchor ->
+            ReminderScheduleCalculator.computeNextReminderForAnchor(
+                anchor = anchor,
+                now = now,
+                settings = settings,
+                records = records,
+                snoozeUntilEpochMillis = snoozeMap[anchor],
+                lastNotifiedEpochMillis = lastNotifiedMap[anchor]
+            )
+        }
+        val nextGlobal = ReminderScheduleCalculator.computeNextAlarmAcrossAnchors(
             now = now,
             settings = settings,
-            todayRecord = todayRecord,
-            snoozeUntilEpochMillis = snoozeUntil
+            records = records,
+            snoozeByAnchor = snoozeMap,
+            lastNotifiedByAnchor = lastNotifiedMap
         )
 
         DosePulseUiState(
@@ -95,12 +146,16 @@ class DosePulseViewModel(
             now = now,
             settings = settings,
             records = records,
-            todayRecord = todayRecord,
+            todayRecordsByAnchor = todayByAnchor,
+            statsByAnchor = statsByAnchor,
+            overallStats = overallStats,
             cycleStatus = cycle,
-            stats = stats,
-            nextReminder = nextReminder,
-            snoozeUntilMillis = snoozeUntil,
-            historyFilter = filter
+            bedsheetStatus = bedsheet,
+            driftStatus = drift,
+            nextReminder = nextGlobal,
+            nextReminderByAnchor = nextByAnchor,
+            historyAnchorFilter = anchorFilter,
+            historyStatusFilter = statusFilter
         )
     }.stateIn(
         scope = viewModelScope,
@@ -121,62 +176,95 @@ class DosePulseViewModel(
         }
     }
 
-    fun markTaken(date: LocalDate = LocalDate.now(), note: String = "") {
+    fun markDone(anchor: AnchorType, date: LocalDate = LocalDate.now(), note: String = "") {
         viewModelScope.launch {
-            repository.markTaken(date = date, note = note)
-            val cycle = AshwagandhaCycleCalculator.calculate(uiState.value.settings, date)
-            val msg = if (cycle.isOffWeek) {
-                "Logged Taken (Ashwagandha skipped — Off-week)"
-            } else {
-                "Supplements marked Taken"
+            repository.markDone(anchor = anchor, date = date, note = note)
+            val msg = when (anchor) {
+                AnchorType.SUPPLEMENTS -> {
+                    val cycle = AshwagandhaCycleCalculator.calculate(uiState.value.settings, date)
+                    if (cycle.isOffWeek) "Supplements logged (Ashwagandha skipped — Off-week)"
+                    else "Supplements marked Taken"
+                }
+                AnchorType.SHOWER -> "Daily shower logged — nice reset"
+                AnchorType.HOME_MEAL -> "Home-cooked meal logged"
+                AnchorType.BEDSHEET -> "Bedsheet changed — 7-day freshness reset"
             }
             _messages.tryEmit(msg)
         }
     }
 
-    fun markSkipped(date: LocalDate = LocalDate.now(), reason: String = "") {
+    fun markSkipped(anchor: AnchorType, date: LocalDate = LocalDate.now(), reason: String = "") {
         viewModelScope.launch {
-            repository.markSkipped(date = date, note = reason)
-            _messages.tryEmit("Recorded as Skipped in your Record")
+            repository.markSkipped(anchor = anchor, date = date, note = reason)
+            _messages.tryEmit("${anchor.shortTitle} recorded as Skipped")
         }
     }
 
-    fun undoRecord(date: LocalDate) {
+    fun undoRecord(date: LocalDate, anchor: AnchorType) {
         viewModelScope.launch {
-            repository.deleteRecord(date)
-            _messages.tryEmit("Record removed")
+            repository.deleteRecord(date, anchor)
+            _messages.tryEmit("${anchor.shortTitle} entry removed")
         }
     }
 
     fun updateRecord(record: DoseRecord) {
         viewModelScope.launch {
             repository.updateRecord(record)
-            _messages.tryEmit("Record updated")
+            _messages.tryEmit("${record.anchorType.shortTitle} record saved")
         }
     }
 
-    fun snoozeNow() {
+    fun snoozeAnchor(anchor: AnchorType) {
         viewModelScope.launch {
-            repository.snoozeNow()
-            _messages.tryEmit("Snoozed for ${uiState.value.settings.snoozeMinutes} min")
+            repository.snoozeAnchor(anchor)
+            _messages.tryEmit("${anchor.shortTitle} snoozed for ${uiState.value.settings.snoozeMinutes}m")
         }
     }
 
-    fun setHistoryFilter(filter: HistoryFilter) {
-        historyFilter.value = filter
+    fun setHistoryAnchorFilter(anchor: AnchorType?) {
+        historyAnchorFilter.value = anchor
     }
 
-    fun updateCriticalTime1(time: DailyTime) {
+    fun setHistoryStatusFilter(filter: HistoryStatusFilter) {
+        historyStatusFilter.value = filter
+    }
+
+    fun setAnchorEnabled(anchor: AnchorType, enabled: Boolean) {
         viewModelScope.launch {
-            repository.updateSettings { it.copy(criticalTime1 = time) }
-            _messages.tryEmit("Critical Time 1 set to ${time.format12Hour()}")
+            repository.updateSettings { s ->
+                when (anchor) {
+                    AnchorType.SUPPLEMENTS -> s.copy(supplementsEnabled = enabled)
+                    AnchorType.SHOWER -> s.copy(showerEnabled = enabled)
+                    AnchorType.HOME_MEAL -> s.copy(mealEnabled = enabled)
+                    AnchorType.BEDSHEET -> s.copy(bedsheetEnabled = enabled)
+                }
+            }
         }
     }
 
-    fun updateCriticalTime2(time: DailyTime) {
+    fun updateAnchorTime(anchor: AnchorType, slot: Int, time: DailyTime) {
         viewModelScope.launch {
-            repository.updateSettings { it.copy(criticalTime2 = time) }
-            _messages.tryEmit("Critical Time 2 set to ${time.format12Hour()}")
+            repository.updateSettings { s ->
+                when (anchor) {
+                    AnchorType.SUPPLEMENTS -> if (slot == 1) s.copy(criticalTime1 = time) else s.copy(criticalTime2 = time)
+                    AnchorType.SHOWER -> if (slot == 1) s.copy(showerTime1 = time) else s.copy(showerTime2 = time)
+                    AnchorType.HOME_MEAL -> if (slot == 1) s.copy(mealTime1 = time) else s.copy(mealTime2 = time)
+                    AnchorType.BEDSHEET -> if (slot == 1) s.copy(bedsheetTime1 = time) else s.copy(bedsheetTime2 = time)
+                }
+            }
+            _messages.tryEmit("${anchor.shortTitle} Time $slot set to ${time.format12Hour()}")
+        }
+    }
+
+    fun setBedsheetIntervalDays(days: Int) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(bedsheetIntervalDays = days.coerceIn(3, 21)) }
+        }
+    }
+
+    fun setBedsheetTargetDay(dayOfWeek: DayOfWeek) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(bedsheetTargetDayOfWeek = dayOfWeek.value) }
         }
     }
 
@@ -241,10 +329,10 @@ class DosePulseViewModel(
         }
     }
 
-    fun sendTestNotification() {
+    fun sendTestNotification(anchor: AnchorType) {
         viewModelScope.launch {
-            repository.sendTestNotification()
-            _messages.tryEmit("Test reminder sent")
+            repository.sendTestNotification(anchor)
+            _messages.tryEmit("Test reminder sent for ${anchor.shortTitle}")
         }
     }
 

@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.galib.dosepulse.model.AnchorType
 import com.galib.dosepulse.model.DailyTime
 import com.galib.dosepulse.model.DoseRecord
 import com.galib.dosepulse.model.DoseStatus
@@ -134,18 +135,13 @@ fun CycleStartDatePickerDialog(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SkipReasonBottomSheet(
+    anchor: AnchorType,
     onDismiss: () -> Unit,
     onConfirmSkip: (String) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var note by remember { mutableStateOf("") }
-    val quickReasons = listOf(
-        "Ran out",
-        "Traveling",
-        "Stomach / fasting",
-        "Intentional break",
-        "Forgot until late"
-    )
+    var note by remember(anchor) { mutableStateOf("") }
+    val quickReasons = remember(anchor) { anchor.skipPresets() }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -160,11 +156,15 @@ fun SkipReasonBottomSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = "Skip Today's Supplements?",
+                text = "Skip ${anchor.title} Today?",
                 style = MaterialTheme.typography.titleLarge
             )
             Text(
-                text = "This will be saved as SKIPPED in your Record and pause remaining reminders until tomorrow.",
+                text = if (anchor.isWeekly) {
+                    "Logs SKIPPED in your Record and pauses bedsheet reminders until tomorrow's window."
+                } else {
+                    "Logs SKIPPED in your Record so you can spot drift patterns honestly, and pauses ${anchor.shortTitle} reminders until tomorrow."
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -222,7 +222,7 @@ fun EditRecordDialog(
     isExisting: Boolean,
     onDismiss: () -> Unit,
     onSave: (DoseRecord) -> Unit,
-    onDelete: (LocalDate) -> Unit
+    onDelete: (LocalDate, AnchorType) -> Unit
 ) {
     var status by remember(record) { mutableStateOf(record.status) }
     var ashwaSkipped by remember(record) { mutableStateOf(record.ashwagandhaSkipped) }
@@ -235,7 +235,10 @@ fun EditRecordDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = {
-            Text(text = dateLabel, style = MaterialTheme.typography.titleLarge)
+            Column {
+                Text(text = record.anchorType.title, style = MaterialTheme.typography.labelLarge, color = record.anchorType.accentColor())
+                Text(text = dateLabel, style = MaterialTheme.typography.titleLarge)
+            }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -246,40 +249,44 @@ fun EditRecordDialog(
                     FilterChip(
                         selected = status == DoseStatus.TAKEN,
                         onClick = { status = DoseStatus.TAKEN },
-                        label = { Text("Taken") },
+                        label = { Text(record.anchorType.doneLabel) },
                         modifier = Modifier.weight(1f)
                     )
                     FilterChip(
                         selected = status == DoseStatus.SKIPPED,
                         onClick = {
                             status = DoseStatus.SKIPPED
-                            ashwaSkipped = true
+                            if (record.anchorType == AnchorType.SUPPLEMENTS) {
+                                ashwaSkipped = true
+                            }
                         },
                         label = { Text("Skipped") },
                         modifier = Modifier.weight(1f)
                     )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Ashwagandha skipped",
-                            style = MaterialTheme.typography.bodyLarge
-                        )
-                        Text(
-                            text = if (record.ashwagandhaOffWeek) "Scheduled Off-Week" else "Scheduled On-Phase",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                if (record.anchorType == AnchorType.SUPPLEMENTS) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Ashwagandha skipped",
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                            Text(
+                                text = if (record.ashwagandhaOffWeek) "Scheduled Off-Week" else "Scheduled On-Phase",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = ashwaSkipped,
+                            onCheckedChange = { ashwaSkipped = it }
                         )
                     }
-                    Switch(
-                        checked = ashwaSkipped,
-                        onCheckedChange = { ashwaSkipped = it }
-                    )
                 }
 
                 OutlinedTextField(
@@ -294,7 +301,7 @@ fun EditRecordDialog(
                 if (isExisting) {
                     Spacer(Modifier.height(2.dp))
                     TextButton(
-                        onClick = { onDelete(record.date) },
+                        onClick = { onDelete(record.date, record.anchorType) },
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = MaterialTheme.colorScheme.error
                         )
@@ -307,10 +314,11 @@ fun EditRecordDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    val isSupp = record.anchorType == AnchorType.SUPPLEMENTS
                     onSave(
                         record.copy(
                             status = status,
-                            ashwagandhaSkipped = if (status == DoseStatus.SKIPPED) true else ashwaSkipped,
+                            ashwagandhaSkipped = if (!isSupp) false else if (status == DoseStatus.SKIPPED) true else ashwaSkipped,
                             note = note.trim()
                         )
                     )
@@ -319,6 +327,46 @@ fun EditRecordDialog(
                 Text("Save")
             }
         },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+fun PickAnchorForDateDialog(
+    date: LocalDate,
+    onDismiss: () -> Unit,
+    onSelectAnchor: (AnchorType) -> Unit
+) {
+    val dateLabel = remember(date) {
+        date.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault()))
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = {
+            Text(text = "Log anchor for $dateLabel", style = MaterialTheme.typography.titleLarge)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AnchorType.entries.forEach { anchor ->
+                    Button(
+                        onClick = { onSelectAnchor(anchor) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = anchor.accentContainerColor(),
+                            contentColor = anchor.accentColor()
+                        )
+                    ) {
+                        Text(anchor.title)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text("Cancel")
