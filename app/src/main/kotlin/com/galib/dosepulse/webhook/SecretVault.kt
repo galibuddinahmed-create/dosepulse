@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.core.content.edit
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -37,7 +38,7 @@ class SecretVault(context: Context) {
         System.arraycopy(encrypted, 0, combined, iv.size, encrypted.size)
 
         val encoded = Base64.encodeToString(combined, Base64.NO_WRAP)
-        prefs.edit().putString(KEY_ENCRYPTED_SECRET, encoded).apply()
+        prefs.edit { putString(KEY_ENCRYPTED_SECRET, encoded) }
     }
 
     @Synchronized
@@ -60,7 +61,7 @@ class SecretVault(context: Context) {
 
     @Synchronized
     fun clearSecret() {
-        prefs.edit().remove(KEY_ENCRYPTED_SECRET).apply()
+        prefs.edit { remove(KEY_ENCRYPTED_SECRET) }
     }
 
     private fun getOrCreateKey(): SecretKey {
