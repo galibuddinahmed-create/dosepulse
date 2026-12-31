@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.galib.dosepulse.MainActivity
 import com.galib.dosepulse.domain.ReminderScheduleCalculator
 import com.galib.dosepulse.model.AnchorType
 import com.galib.dosepulse.model.DoseRecord
@@ -44,14 +45,30 @@ class ReminderScheduler(private val context: Context) {
 
         val pendingIntent = buildAlarmPendingIntent(next)
         val triggerAtMillis = next.triggerAtMillis
+        val useAlarmClock = settings.intenseAlarmAfterWindow2 && next.kind.isIntenseTrigger
 
         try {
             if (canScheduleExactAlarms()) {
-                alarmManager.setExactAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    triggerAtMillis,
-                    pendingIntent
-                )
+                if (useAlarmClock) {
+                    val showAppPending = PendingIntent.getActivity(
+                        context,
+                        REQ_ALARM_CLOCK_SHOW,
+                        Intent(context, MainActivity::class.java).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        },
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    alarmManager.setAlarmClock(
+                        AlarmManager.AlarmClockInfo(triggerAtMillis, showAppPending),
+                        pendingIntent
+                    )
+                } else {
+                    alarmManager.setExactAndAllowWhileIdle(
+                        AlarmManager.RTC_WAKEUP,
+                        triggerAtMillis,
+                        pendingIntent
+                    )
+                }
             } else {
                 alarmManager.setAndAllowWhileIdle(
                     AlarmManager.RTC_WAKEUP,
@@ -103,5 +120,6 @@ class ReminderScheduler(private val context: Context) {
 
     companion object {
         private const val REQ_MAIN_ALARM = 1001
+        private const val REQ_ALARM_CLOCK_SHOW = 1002
     }
 }

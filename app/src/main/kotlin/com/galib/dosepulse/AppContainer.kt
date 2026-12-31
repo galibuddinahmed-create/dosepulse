@@ -16,6 +16,7 @@ class AppContainer(context: Context) {
     val reminderScheduler = ReminderScheduler(appContext)
 
     val repository = DoseRepository(
+        appContext = appContext,
         db = database,
         settingsStore = settingsStore,
         scheduler = reminderScheduler,

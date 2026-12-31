@@ -2,6 +2,8 @@
 -keepattributes *Annotation*
 -keepattributes Signature
 
-# Keep BroadcastReceivers and Application subclass referenced in AndroidManifest.xml
+# Keep Application, Receivers, Services, and Activities referenced in AndroidManifest.xml
 -keep public class com.galib.dosepulse.DosePulseApp
 -keep public class com.galib.dosepulse.reminder.** extends android.content.BroadcastReceiver
+-keep public class com.galib.dosepulse.reminder.** extends android.app.Service
+-keep public class com.galib.dosepulse.reminder.** extends android.app.Activity

@@ -69,8 +69,10 @@ fun TodayScreen(
     state: DosePulseUiState,
     hasNotificationPermission: Boolean,
     canScheduleExactAlarms: Boolean,
+    canUseFullScreenIntent: Boolean,
     onRequestNotificationPermission: () -> Unit,
     onOpenExactAlarmSettings: () -> Unit,
+    onOpenFullScreenAlarmSettings: () -> Unit,
     onMarkDone: (AnchorType) -> Unit,
     onOpenSkipSheet: (AnchorType) -> Unit,
     onSnooze: (AnchorType) -> Unit,
@@ -204,6 +206,43 @@ fun TodayScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Open Alarm Permission")
+                    }
+                }
+            }
+        } else if (state.settings.intenseAlarmAfterWindow2 && !canUseFullScreenIntent) {
+            item {
+                OledCard(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AccessAlarm,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Allow Full-Screen Alarms",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = "Required on Android 14+ so Window-2 intense alarms automatically open the app over your lock screen.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    FilledTonalButton(
+                        onClick = onOpenFullScreenAlarmSettings,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Enable Full-Screen Alarms")
                     }
                 }
             }
@@ -395,7 +434,31 @@ fun TodayScreen(
             }
         }
 
-        // Anchor 2: Daily Shower
+        // Anchor 2: Allergy Nasal Spray
+        if (state.settings.nasalSprayEnabled) {
+            item {
+                val stats = state.statsByAnchor[AnchorType.NASAL_SPRAY]
+                DailyAnchorCard(
+                    anchor = AnchorType.NASAL_SPRAY,
+                    subtitle = "Daily allergy nasal spray — takes 10 seconds to prevent sinus fog and poor sleep.",
+                    doneButtonText = "Sprayed",
+                    todayRecord = state.todayRecordsByAnchor[AnchorType.NASAL_SPRAY],
+                    streakDays = stats?.currentStreakDays ?: 0,
+                    hoursSinceLast = stats?.hoursSinceLastTaken,
+                    schedule = state.settings.scheduleFor(AnchorType.NASAL_SPRAY),
+                    snoozeMinutes = state.settings.snoozeMinutes,
+                    timeFmt = timeFmt,
+                    onMarkDone = { onMarkDone(AnchorType.NASAL_SPRAY) },
+                    onSkip = { onOpenSkipSheet(AnchorType.NASAL_SPRAY) },
+                    onSnooze = { onSnooze(AnchorType.NASAL_SPRAY) },
+                    onUndo = { onUndoToday(AnchorType.NASAL_SPRAY) },
+                    onEditTime1 = { onEditAnchorTime(AnchorType.NASAL_SPRAY, 1) },
+                    onEditTime2 = { onEditAnchorTime(AnchorType.NASAL_SPRAY, 2) }
+                )
+            }
+        }
+
+        // Anchor 3: Daily Shower
         if (state.settings.showerEnabled) {
             item {
                 val stats = state.statsByAnchor[AnchorType.SHOWER]
@@ -419,7 +482,31 @@ fun TodayScreen(
             }
         }
 
-        // Anchor 3: Healthy Home-Cooked Meal
+        // Anchor 4: Daily Cooking
+        if (state.settings.cookingEnabled) {
+            item {
+                val stats = state.statsByAnchor[AnchorType.COOKING]
+                DailyAnchorCard(
+                    anchor = AnchorType.COOKING,
+                    subtitle = "Cook something simple at home today — eggs, stir-fry, pasta, anything real.",
+                    doneButtonText = "Cooked",
+                    todayRecord = state.todayRecordsByAnchor[AnchorType.COOKING],
+                    streakDays = stats?.currentStreakDays ?: 0,
+                    hoursSinceLast = stats?.hoursSinceLastTaken,
+                    schedule = state.settings.scheduleFor(AnchorType.COOKING),
+                    snoozeMinutes = state.settings.snoozeMinutes,
+                    timeFmt = timeFmt,
+                    onMarkDone = { onMarkDone(AnchorType.COOKING) },
+                    onSkip = { onOpenSkipSheet(AnchorType.COOKING) },
+                    onSnooze = { onSnooze(AnchorType.COOKING) },
+                    onUndo = { onUndoToday(AnchorType.COOKING) },
+                    onEditTime1 = { onEditAnchorTime(AnchorType.COOKING, 1) },
+                    onEditTime2 = { onEditAnchorTime(AnchorType.COOKING, 2) }
+                )
+            }
+        }
+
+        // Anchor 5: Healthy Home-Cooked Meal
         if (state.settings.mealEnabled) {
             item {
                 val stats = state.statsByAnchor[AnchorType.HOME_MEAL]
@@ -523,16 +610,18 @@ fun TodayScreen(
                     }
 
                     state.nextReminder?.let { next ->
+                        val isIntense = state.settings.intenseAlarmAfterWindow2 && next.kind.isIntenseTrigger
                         val tag = when (next.kind) {
                             ReminderKind.CRITICAL_1 -> "Window 1"
-                            ReminderKind.CRITICAL_2 -> "Window 2"
+                            ReminderKind.CRITICAL_2 -> if (isIntense) "W2 Alarm" else "Window 2"
                             ReminderKind.CONSTANT_NAG -> "Nag"
+                            ReminderKind.INTENSE_NAG -> "Alarm Nag"
                             ReminderKind.SNOOZE -> "Snooze"
                         }
                         StatusPill(
                             text = tag,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = next.anchorType.accentColor()
+                            containerColor = if (isIntense) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = if (isIntense) MaterialTheme.colorScheme.error else next.anchorType.accentColor()
                         )
                     }
                 }
@@ -544,7 +633,9 @@ fun TodayScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (state.settings.remindersEnabled && state.settings.constantNagEnabled) {
+                        text = if (state.settings.remindersEnabled && state.settings.intenseAlarmAfterWindow2) {
+                            "Daytime nag every ${state.settings.nagIntervalMinutes}m; intense ringing alarm every ${state.settings.intenseNagIntervalMinutes}m after Window 2."
+                        } else if (state.settings.remindersEnabled && state.settings.constantNagEnabled) {
                             "Constant nag every ${state.settings.nagIntervalMinutes}m per pending anchor."
                         } else if (state.settings.remindersEnabled) {
                             "Fires at each anchor's 2 windows (constant nag off)."

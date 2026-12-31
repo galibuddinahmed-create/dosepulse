@@ -102,7 +102,7 @@ fun HistoryScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Track Done & Skipped patterns across all 4 anchors",
+                        text = "Track Done & Skipped patterns across all ${AnchorType.entries.size} anchors",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -228,20 +228,22 @@ fun HistoryScreen(
                                         )
                                     }
                                 } else {
+                                    val dailyTarget = AnchorType.dailyAnchors.count { state.settings.scheduleFor(it).enabled }.coerceAtLeast(1)
+                                    val halfTarget = (dailyTarget + 1) / 2
                                     val dailyDone = dayRecs.count { it.anchorType.isDaily && it.status == DoseStatus.TAKEN }
                                     val anySkip = dayRecs.any { it.status == DoseStatus.SKIPPED }
                                     when {
-                                        dailyDone >= 3 -> Triple(
+                                        dailyDone >= dailyTarget -> Triple(
                                             MaterialTheme.colorScheme.primaryContainer,
                                             MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
                                             MaterialTheme.colorScheme.primary
                                         )
-                                        dailyDone == 2 -> Triple(
+                                        dailyDone >= halfTarget -> Triple(
                                             MaterialTheme.colorScheme.tertiaryContainer,
                                             MaterialTheme.colorScheme.tertiary.copy(alpha = 0.65f),
                                             MaterialTheme.colorScheme.tertiary
                                         )
-                                        dailyDone == 1 -> Triple(
+                                        dailyDone >= 1 -> Triple(
                                             MaterialTheme.colorScheme.secondaryContainer,
                                             MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f),
                                             MaterialTheme.colorScheme.secondary

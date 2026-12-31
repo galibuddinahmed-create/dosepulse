@@ -3,7 +3,7 @@ package com.galib.dosepulse.model
 import java.time.LocalDate
 
 /**
- * The four core depression & anxiety early-warning anchors tracked by DosePulse.
+ * The six core depression & anxiety early-warning anchors tracked by DosePulse.
  */
 enum class AnchorType(
     val dbValue: String,
@@ -25,6 +25,16 @@ enum class AnchorType(
         notificationId = 4101,
         requestCodeBase = 2100
     ),
+    NASAL_SPRAY(
+        dbValue = "NASAL_SPRAY",
+        title = "Allergy Nasal Spray",
+        shortTitle = "Nasal Spray",
+        actionVerb = "Take allergy nasal spray",
+        doneLabel = "Sprayed",
+        isWeekly = false,
+        notificationId = 4105,
+        requestCodeBase = 2500
+    ),
     SHOWER(
         dbValue = "SHOWER",
         title = "Daily Shower",
@@ -34,6 +44,16 @@ enum class AnchorType(
         isWeekly = false,
         notificationId = 4102,
         requestCodeBase = 2200
+    ),
+    COOKING(
+        dbValue = "COOKING",
+        title = "Daily Cooking",
+        shortTitle = "Cooking",
+        actionVerb = "Cook something at home",
+        doneLabel = "Cooked",
+        isWeekly = false,
+        notificationId = 4106,
+        requestCodeBase = 2600
     ),
     HOME_MEAL(
         dbValue = "HOME_MEAL",

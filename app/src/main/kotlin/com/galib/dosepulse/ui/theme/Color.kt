@@ -27,6 +27,12 @@ val SkyOnTertiary = Color(0xFF002030)
 val SkyContainer = Color(0xFF062133)
 val SkyOnContainer = Color(0xFFBAE6FD)
 
+val TealSpray = Color(0xFF2DD4BF)
+val TealSprayContainer = Color(0xFF062925)
+
+val GoldCooking = Color(0xFFFACC15)
+val GoldCookingContainer = Color(0xFF2B2203)
+
 val CoralMeal = Color(0xFFFB923C)
 val CoralMealContainer = Color(0xFF2D1605)
 

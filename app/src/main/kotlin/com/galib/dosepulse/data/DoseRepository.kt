@@ -1,5 +1,6 @@
 package com.galib.dosepulse.data
 
+import android.content.Context
 import com.galib.dosepulse.domain.AshwagandhaCycleCalculator
 import com.galib.dosepulse.domain.BedsheetCycleCalculator
 import com.galib.dosepulse.domain.DoseStatsCalculator
@@ -11,6 +12,7 @@ import com.galib.dosepulse.model.DoseStatus
 import com.galib.dosepulse.model.ReminderKind
 import com.galib.dosepulse.model.ScheduledReminder
 import com.galib.dosepulse.model.UserSettings
+import com.galib.dosepulse.reminder.AlarmRingService
 import com.galib.dosepulse.reminder.NotificationHelper
 import com.galib.dosepulse.reminder.ReminderScheduler
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +27,7 @@ import java.time.LocalDate
 import java.time.ZonedDateTime
 
 class DoseRepository(
+    private val appContext: Context,
     private val db: DoseDatabaseHelper,
     private val settingsStore: SettingsStore,
     private val scheduler: ReminderScheduler,
@@ -90,6 +93,7 @@ class DoseRepository(
                     settingsStore.setSnoozeUntilMillis(anchor, null)
                     notificationHelper.dismissAnchorReminder(anchor)
                 }
+                stopIntenseAlarmIfNoPendingLeftLocked(settings)
                 resyncAlarmsLocked()
             }
         }
@@ -122,6 +126,7 @@ class DoseRepository(
                     settingsStore.setSnoozeUntilMillis(anchor, null)
                     notificationHelper.dismissAnchorReminder(anchor)
                 }
+                stopIntenseAlarmIfNoPendingLeftLocked(settings)
                 resyncAlarmsLocked()
             }
         }
@@ -130,12 +135,14 @@ class DoseRepository(
     suspend fun updateRecord(record: DoseRecord) {
         withContext(Dispatchers.IO) {
             syncMutex.withLock {
+                val settings = settingsStore.getSettingsSnapshot()
                 db.upsert(record)
                 _records.value = db.getAllDesc()
                 if (record.dateIso == LocalDate.now().toString() || record.anchorType.isWeekly) {
                     settingsStore.setSnoozeUntilMillis(record.anchorType, null)
                     notificationHelper.dismissAnchorReminder(record.anchorType)
                 }
+                stopIntenseAlarmIfNoPendingLeftLocked(settings)
                 resyncAlarmsLocked()
             }
         }
@@ -151,16 +158,24 @@ class DoseRepository(
         }
     }
 
-    suspend fun snoozeAnchor(anchor: AnchorType) {
+    suspend fun snoozeAnchor(anchor: AnchorType, minutesOverride: Int? = null) {
+        snoozeAnchors(listOf(anchor), minutesOverride)
+    }
+
+    suspend fun snoozeAnchors(anchors: List<AnchorType>, minutesOverride: Int? = null) {
         withContext(Dispatchers.IO) {
             syncMutex.withLock {
                 val settings = settingsStore.getSettingsSnapshot()
+                val minutes = minutesOverride ?: settings.snoozeMinutes
                 val targetMillis = ReminderScheduleCalculator.computeSnoozeTargetMillis(
                     nowEpochMillis = System.currentTimeMillis(),
-                    snoozeMinutes = settings.snoozeMinutes
+                    snoozeMinutes = minutes
                 )
-                settingsStore.setSnoozeUntilMillis(anchor, targetMillis)
-                notificationHelper.dismissAnchorReminder(anchor)
+                for (anchor in anchors) {
+                    settingsStore.setSnoozeUntilMillis(anchor, targetMillis)
+                    notificationHelper.dismissAnchorReminder(anchor)
+                }
+                AlarmRingService.stop(appContext)
                 resyncAlarmsLocked()
             }
         }
@@ -207,6 +222,8 @@ class DoseRepository(
                 val bedsheet = BedsheetCycleCalculator.calculate(settings, allRecords, today)
                 val drift = DriftWarningCalculator.calculate(settings, allRecords, bedsheet, now)
 
+                val intenseAnchors = mutableListOf<AnchorType>()
+
                 for ((anchor, kind) in dueAnchors) {
                     val anchorStats = DoseStatsCalculator.calculateForAnchor(anchor, allRecords, today, nowMillis)
                     notificationHelper.showAnchorReminder(
@@ -220,7 +237,11 @@ class DoseRepository(
                         isTest = false
                     )
                     settingsStore.setLastNotifiedMillis(anchor, nowMillis)
-                    // Clear expired snooze for this anchor
+
+                    if (settings.intenseAlarmAfterWindow2 && kind.isIntenseTrigger) {
+                        intenseAnchors += anchor
+                    }
+
                     val s = snoozeMap[anchor]
                     if (s != null && s <= nowMillis + 60_000L) {
                         settingsStore.setSnoozeUntilMillis(anchor, null)
@@ -232,6 +253,11 @@ class DoseRepository(
                     if (s <= nowMillis + 60_000L) {
                         settingsStore.setSnoozeUntilMillis(anchor, null)
                     }
+                }
+
+                // Trigger full-screen ringing alarm when any anchor hit/passed Window 2!
+                if (intenseAnchors.isNotEmpty()) {
+                    AlarmRingService.start(appContext, intenseAnchors, isTest = false)
                 }
 
                 resyncAlarmsLocked()
@@ -265,9 +291,41 @@ class DoseRepository(
         }
     }
 
+    suspend fun triggerTestIntenseAlarm() {
+        withContext(Dispatchers.IO) {
+            syncMutex.withLock {
+                val settings = settingsStore.getSettingsSnapshot()
+                val today = LocalDate.now()
+                val allRecords = db.getAllDesc()
+                val todayDone = allRecords.filter { it.dateIso == today.toString() }.map { it.anchorType }.toSet()
+                val pending = AnchorType.dailyAnchors.filter {
+                    settings.scheduleFor(it).enabled && it !in todayDone
+                }.ifEmpty { listOf(AnchorType.SUPPLEMENTS) }
+
+                AlarmRingService.start(appContext, pending, isTest = true)
+            }
+        }
+    }
+
     suspend fun resyncAlarms(): ScheduledReminder? = withContext(Dispatchers.IO) {
         syncMutex.withLock {
             resyncAlarmsLocked()
+        }
+    }
+
+    private fun stopIntenseAlarmIfNoPendingLeftLocked(settings: UserSettings) {
+        val today = LocalDate.now()
+        val all = _records.value
+        val todayLogged = all.filter { it.dateIso == today.toString() }.map { it.anchorType }.toSet()
+        val bedsheet = BedsheetCycleCalculator.calculate(settings, all, today)
+        val anyStillPending = AnchorType.entries.any { anchor ->
+            val enabled = settings.scheduleFor(anchor).enabled
+            if (!enabled) false
+            else if (anchor.isWeekly) bedsheet.needsActionToday
+            else anchor !in todayLogged
+        }
+        if (!anyStillPending) {
+            AlarmRingService.stop(appContext)
         }
     }
 

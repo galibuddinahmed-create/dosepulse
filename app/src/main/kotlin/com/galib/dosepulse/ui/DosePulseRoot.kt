@@ -50,9 +50,11 @@ fun DosePulseRoot(
     viewModel: DosePulseViewModel,
     hasNotificationPermission: Boolean,
     canScheduleExactAlarms: Boolean,
+    canUseFullScreenIntent: Boolean,
     isIgnoringBatteryOptimizations: Boolean,
     onRequestNotificationPermission: () -> Unit,
     onOpenExactAlarmSettings: () -> Unit,
+    onOpenFullScreenAlarmSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -125,8 +127,10 @@ fun DosePulseRoot(
                     state = state,
                     hasNotificationPermission = hasNotificationPermission,
                     canScheduleExactAlarms = canScheduleExactAlarms,
+                    canUseFullScreenIntent = canUseFullScreenIntent,
                     onRequestNotificationPermission = onRequestNotificationPermission,
                     onOpenExactAlarmSettings = onOpenExactAlarmSettings,
+                    onOpenFullScreenAlarmSettings = onOpenFullScreenAlarmSettings,
                     onMarkDone = { anchor -> viewModel.markDone(anchor, state.today) },
                     onOpenSkipSheet = { anchor -> skippingAnchor = anchor },
                     onSnooze = { anchor -> viewModel.snoozeAnchor(anchor) },
@@ -156,6 +160,7 @@ fun DosePulseRoot(
                     state = state,
                     hasNotificationPermission = hasNotificationPermission,
                     canScheduleExactAlarms = canScheduleExactAlarms,
+                    canUseFullScreenIntent = canUseFullScreenIntent,
                     isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
                     onToggleAnchor = viewModel::setAnchorEnabled,
                     onEditAnchorTime = { anchor, slot -> editingTimeTarget = anchor to slot },
@@ -164,8 +169,11 @@ fun DosePulseRoot(
                     onToggleReminders = viewModel::setRemindersEnabled,
                     onToggleConstantNag = viewModel::setConstantNagEnabled,
                     onSelectNagInterval = viewModel::setNagIntervalMinutes,
+                    onToggleIntenseAlarmAfterWindow2 = viewModel::setIntenseAlarmAfterWindow2,
+                    onSelectIntenseNagInterval = viewModel::setIntenseNagIntervalMinutes,
                     onSelectSnoozeMinutes = viewModel::setSnoozeMinutes,
                     onSendTestNotification = viewModel::sendTestNotification,
+                    onTriggerTestIntenseAlarm = viewModel::triggerTestIntenseAlarm,
                     onToggleAshwagandha = viewModel::setAshwagandhaEnabled,
                     onChangeAshwaOnWeeks = viewModel::setAshwagandhaOnWeeks,
                     onChangeAshwaOffWeeks = viewModel::setAshwagandhaOffWeeks,
@@ -174,6 +182,7 @@ fun DosePulseRoot(
                     onToggleDynamicAccent = viewModel::setDynamicOledAccent,
                     onRequestNotificationPermission = onRequestNotificationPermission,
                     onOpenExactAlarmSettings = onOpenExactAlarmSettings,
+                    onOpenFullScreenAlarmSettings = onOpenFullScreenAlarmSettings,
                     onOpenBatterySettings = onOpenBatterySettings,
                     contentPadding = innerPadding
                 )

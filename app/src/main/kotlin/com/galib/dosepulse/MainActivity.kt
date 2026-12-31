@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
 
     private var hasNotificationPermission by mutableStateOf(true)
     private var canScheduleExactAlarms by mutableStateOf(true)
+    private var canUseFullScreenIntent by mutableStateOf(true)
     private var isIgnoringBatteryOptimizations by mutableStateOf(false)
     private var hasAskedNotificationPermissionOnce = false
 
@@ -61,9 +62,11 @@ class MainActivity : ComponentActivity() {
                 viewModel = viewModel,
                 hasNotificationPermission = hasNotificationPermission,
                 canScheduleExactAlarms = canScheduleExactAlarms,
+                canUseFullScreenIntent = canUseFullScreenIntent,
                 isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
                 onRequestNotificationPermission = ::requestOrOpenNotificationSettings,
                 onOpenExactAlarmSettings = ::openExactAlarmSettings,
+                onOpenFullScreenAlarmSettings = ::openFullScreenAlarmSettings,
                 onOpenBatterySettings = ::openBatteryOptimizationSettings
             )
         }
@@ -78,6 +81,7 @@ class MainActivity : ComponentActivity() {
     private fun refreshSystemCapabilities() {
         hasNotificationPermission = appContainer.notificationHelper.hasNotificationPermission()
         canScheduleExactAlarms = appContainer.reminderScheduler.canScheduleExactAlarms()
+        canUseFullScreenIntent = appContainer.notificationHelper.canUseFullScreenIntent()
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         isIgnoringBatteryOptimizations = pm.isIgnoringBatteryOptimizations(packageName)
     }
@@ -103,6 +107,20 @@ class MainActivity : ComponentActivity() {
                 data = "package:$packageName".toUri()
             }
             runCatching { startActivity(intent) }
+        }
+    }
+
+    private fun openFullScreenAlarmSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                data = "package:$packageName".toUri()
+            }
+            runCatching { startActivity(intent) }.onFailure {
+                val fallback = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                }
+                runCatching { startActivity(fallback) }
+            }
         }
     }
 

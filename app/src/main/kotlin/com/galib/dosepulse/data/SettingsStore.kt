@@ -36,12 +36,26 @@ class SettingsStore(context: Context) {
         val TIME2_HOUR = intPreferencesKey("time2_hour")
         val TIME2_MINUTE = intPreferencesKey("time2_minute")
 
+        // Allergy Nasal Spray
+        val NASAL_ENABLED = booleanPreferencesKey("nasal_enabled")
+        val NASAL_T1_HOUR = intPreferencesKey("nasal_t1_hour")
+        val NASAL_T1_MIN = intPreferencesKey("nasal_t1_min")
+        val NASAL_T2_HOUR = intPreferencesKey("nasal_t2_hour")
+        val NASAL_T2_MIN = intPreferencesKey("nasal_t2_min")
+
         // Daily Shower
         val SHOWER_ENABLED = booleanPreferencesKey("shower_enabled")
         val SHOWER_T1_HOUR = intPreferencesKey("shower_t1_hour")
         val SHOWER_T1_MIN = intPreferencesKey("shower_t1_min")
         val SHOWER_T2_HOUR = intPreferencesKey("shower_t2_hour")
         val SHOWER_T2_MIN = intPreferencesKey("shower_t2_min")
+
+        // Daily Cooking
+        val COOKING_ENABLED = booleanPreferencesKey("cooking_enabled")
+        val COOKING_T1_HOUR = intPreferencesKey("cooking_t1_hour")
+        val COOKING_T1_MIN = intPreferencesKey("cooking_t1_min")
+        val COOKING_T2_HOUR = intPreferencesKey("cooking_t2_hour")
+        val COOKING_T2_MIN = intPreferencesKey("cooking_t2_min")
 
         // Healthy Home-Cooked Meal
         val MEAL_ENABLED = booleanPreferencesKey("meal_enabled")
@@ -59,10 +73,12 @@ class SettingsStore(context: Context) {
         val BEDSHEET_T2_HOUR = intPreferencesKey("bedsheet_t2_hour")
         val BEDSHEET_T2_MIN = intPreferencesKey("bedsheet_t2_min")
 
-        // Global reminders
+        // Global reminders & intense Window-2 escalation
         val REMINDERS_ENABLED = booleanPreferencesKey("reminders_enabled")
         val CONSTANT_NAG_ENABLED = booleanPreferencesKey("constant_nag_enabled")
         val NAG_INTERVAL_MINUTES = intPreferencesKey("nag_interval_minutes")
+        val INTENSE_ALARM_AFTER_W2 = booleanPreferencesKey("intense_alarm_after_w2")
+        val INTENSE_NAG_INTERVAL_MINUTES = intPreferencesKey("intense_nag_interval_minutes")
         val SNOOZE_MINUTES = intPreferencesKey("snooze_minutes")
 
         // Ashwagandha cycling
@@ -158,11 +174,23 @@ class SettingsStore(context: Context) {
             prefs[Keys.TIME2_HOUR] = updated.criticalTime2.hour
             prefs[Keys.TIME2_MINUTE] = updated.criticalTime2.minute
 
+            prefs[Keys.NASAL_ENABLED] = updated.nasalSprayEnabled
+            prefs[Keys.NASAL_T1_HOUR] = updated.nasalSprayTime1.hour
+            prefs[Keys.NASAL_T1_MIN] = updated.nasalSprayTime1.minute
+            prefs[Keys.NASAL_T2_HOUR] = updated.nasalSprayTime2.hour
+            prefs[Keys.NASAL_T2_MIN] = updated.nasalSprayTime2.minute
+
             prefs[Keys.SHOWER_ENABLED] = updated.showerEnabled
             prefs[Keys.SHOWER_T1_HOUR] = updated.showerTime1.hour
             prefs[Keys.SHOWER_T1_MIN] = updated.showerTime1.minute
             prefs[Keys.SHOWER_T2_HOUR] = updated.showerTime2.hour
             prefs[Keys.SHOWER_T2_MIN] = updated.showerTime2.minute
+
+            prefs[Keys.COOKING_ENABLED] = updated.cookingEnabled
+            prefs[Keys.COOKING_T1_HOUR] = updated.cookingTime1.hour
+            prefs[Keys.COOKING_T1_MIN] = updated.cookingTime1.minute
+            prefs[Keys.COOKING_T2_HOUR] = updated.cookingTime2.hour
+            prefs[Keys.COOKING_T2_MIN] = updated.cookingTime2.minute
 
             prefs[Keys.MEAL_ENABLED] = updated.mealEnabled
             prefs[Keys.MEAL_T1_HOUR] = updated.mealTime1.hour
@@ -181,6 +209,8 @@ class SettingsStore(context: Context) {
             prefs[Keys.REMINDERS_ENABLED] = updated.remindersEnabled
             prefs[Keys.CONSTANT_NAG_ENABLED] = updated.constantNagEnabled
             prefs[Keys.NAG_INTERVAL_MINUTES] = updated.nagIntervalMinutes.coerceIn(5, 240)
+            prefs[Keys.INTENSE_ALARM_AFTER_W2] = updated.intenseAlarmAfterWindow2
+            prefs[Keys.INTENSE_NAG_INTERVAL_MINUTES] = updated.intenseNagIntervalMinutes.coerceIn(5, 120)
             prefs[Keys.SNOOZE_MINUTES] = updated.snoozeMinutes.coerceIn(5, 180)
 
             prefs[Keys.ASHWAGANDHA_ENABLED] = updated.ashwagandhaEnabled
@@ -205,9 +235,17 @@ class SettingsStore(context: Context) {
             criticalTime1 = time(Keys.TIME1_HOUR, Keys.TIME1_MINUTE, 8, 0),
             criticalTime2 = time(Keys.TIME2_HOUR, Keys.TIME2_MINUTE, 20, 0),
 
+            nasalSprayEnabled = this[Keys.NASAL_ENABLED] ?: true,
+            nasalSprayTime1 = time(Keys.NASAL_T1_HOUR, Keys.NASAL_T1_MIN, 8, 30),
+            nasalSprayTime2 = time(Keys.NASAL_T2_HOUR, Keys.NASAL_T2_MIN, 20, 30),
+
             showerEnabled = this[Keys.SHOWER_ENABLED] ?: true,
             showerTime1 = time(Keys.SHOWER_T1_HOUR, Keys.SHOWER_T1_MIN, 9, 0),
             showerTime2 = time(Keys.SHOWER_T2_HOUR, Keys.SHOWER_T2_MIN, 21, 0),
+
+            cookingEnabled = this[Keys.COOKING_ENABLED] ?: true,
+            cookingTime1 = time(Keys.COOKING_T1_HOUR, Keys.COOKING_T1_MIN, 12, 0),
+            cookingTime2 = time(Keys.COOKING_T2_HOUR, Keys.COOKING_T2_MIN, 18, 30),
 
             mealEnabled = this[Keys.MEAL_ENABLED] ?: true,
             mealTime1 = time(Keys.MEAL_T1_HOUR, Keys.MEAL_T1_MIN, 13, 0),
@@ -222,6 +260,8 @@ class SettingsStore(context: Context) {
             remindersEnabled = this[Keys.REMINDERS_ENABLED] ?: true,
             constantNagEnabled = this[Keys.CONSTANT_NAG_ENABLED] ?: true,
             nagIntervalMinutes = (this[Keys.NAG_INTERVAL_MINUTES] ?: 30).coerceIn(5, 240),
+            intenseAlarmAfterWindow2 = this[Keys.INTENSE_ALARM_AFTER_W2] ?: true,
+            intenseNagIntervalMinutes = (this[Keys.INTENSE_NAG_INTERVAL_MINUTES] ?: 10).coerceIn(5, 120),
             snoozeMinutes = (this[Keys.SNOOZE_MINUTES] ?: 15).coerceIn(5, 180),
 
             ashwagandhaEnabled = this[Keys.ASHWAGANDHA_ENABLED] ?: true,

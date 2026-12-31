@@ -19,12 +19,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AlarmOn
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
@@ -62,6 +65,7 @@ fun SettingsScreen(
     state: DosePulseUiState,
     hasNotificationPermission: Boolean,
     canScheduleExactAlarms: Boolean,
+    canUseFullScreenIntent: Boolean,
     isIgnoringBatteryOptimizations: Boolean,
     onToggleAnchor: (AnchorType, Boolean) -> Unit,
     onEditAnchorTime: (AnchorType, Int) -> Unit,
@@ -70,8 +74,11 @@ fun SettingsScreen(
     onToggleReminders: (Boolean) -> Unit,
     onToggleConstantNag: (Boolean) -> Unit,
     onSelectNagInterval: (Int) -> Unit,
+    onToggleIntenseAlarmAfterWindow2: (Boolean) -> Unit,
+    onSelectIntenseNagInterval: (Int) -> Unit,
     onSelectSnoozeMinutes: (Int) -> Unit,
     onSendTestNotification: (AnchorType) -> Unit,
+    onTriggerTestIntenseAlarm: () -> Unit,
     onToggleAshwagandha: (Boolean) -> Unit,
     onChangeAshwaOnWeeks: (Int) -> Unit,
     onChangeAshwaOffWeeks: (Int) -> Unit,
@@ -80,6 +87,7 @@ fun SettingsScreen(
     onToggleDynamicAccent: (Boolean) -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onOpenExactAlarmSettings: () -> Unit,
+    onOpenFullScreenAlarmSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     contentPadding: PaddingValues
 ) {
@@ -109,14 +117,14 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Anchor reminder windows, nagging cadence & Ashwagandha cycle",
+                    text = "Anchor reminder windows, intense Window-2 alarms & Ashwagandha cycle",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        // Global Persistent Nagging Controls
+        // Global Persistent Nagging & Window-2 Intense Alarm Controls
         item {
             OledCard {
                 Row(
@@ -129,7 +137,7 @@ fun SettingsScreen(
                         tint = MaterialTheme.colorScheme.tertiary
                     )
                     Text(
-                        text = "Persistent Reminders & Nagging",
+                        text = "Persistent Reminders & Alarm Escalation",
                         style = MaterialTheme.typography.titleMedium
                     )
                 }
@@ -148,17 +156,17 @@ fun SettingsScreen(
                 )
 
                 SettingSwitchRow(
-                    title = "Constant Follow-Up (Nag)",
-                    subtitle = "Keep nudging independently for every pending anchor until marked Done or Skipped",
+                    title = "Daytime Follow-Up (Nag)",
+                    subtitle = "Keep nudging between Window 1 and Window 2 until marked Done or Skipped",
                     checked = state.settings.constantNagEnabled,
                     enabled = state.settings.remindersEnabled,
                     onCheckedChange = onToggleConstantNag
                 )
 
                 if (state.settings.remindersEnabled && state.settings.constantNagEnabled) {
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(10.dp))
                     Text(
-                        text = "Follow-up nag interval",
+                        text = "Daytime follow-up interval",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -174,9 +182,56 @@ fun SettingsScreen(
                     }
                 }
 
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+
+                SettingSwitchRow(
+                    title = "Intense Alarm After Window 2",
+                    subtitle = "Rings an alarm and opens the app to acknowledge unfinished tasks once Window 2 passes (e.g., 9:00 PM)",
+                    checked = state.settings.intenseAlarmAfterWindow2,
+                    enabled = state.settings.remindersEnabled,
+                    onCheckedChange = onToggleIntenseAlarmAfterWindow2
+                )
+
+                if (state.settings.remindersEnabled && state.settings.intenseAlarmAfterWindow2) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "Post-Window-2 intense alarm repeat",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(5, 10, 15, 30).forEach { mins ->
+                            FilterChip(
+                                selected = state.settings.intenseNagIntervalMinutes == mins,
+                                onClick = { onSelectIntenseNagInterval(mins) },
+                                label = { Text("${mins}m") }
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = onTriggerTestIntenseAlarm,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(Icons.Rounded.AlarmOn, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Test Intense Alarm Screen")
+                    }
+                }
+
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "Snooze duration",
+                    text = "Notification snooze duration",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -198,7 +253,10 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     AnchorType.entries.forEach { anchor ->
                         OutlinedButton(
                             onClick = { onSendTestNotification(anchor) },
@@ -214,20 +272,22 @@ fun SettingsScreen(
         // Anchor Schedules Section Header
         item {
             Text(
-                text = "4 Anti-Avoidance Anchors",
+                text = "6 Anti-Avoidance Anchors",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
         }
 
-        // Daily Anchor Schedule Cards (Supplements, Shower, Home-Cooked Meal)
+        // Daily Anchor Schedule Cards (Supplements, Nasal Spray, Shower, Cooking, Home Meal)
         AnchorType.dailyAnchors.forEach { anchor ->
             item(key = "cfg_${anchor.dbValue}") {
                 val cfg = state.settings.scheduleFor(anchor)
                 val desc = when (anchor) {
-                    AnchorType.SUPPLEMENTS -> "Once every 24h • 2 critical reminder windows"
+                    AnchorType.SUPPLEMENTS -> "Once every 24h • 2 reminder windows"
+                    AnchorType.NASAL_SPRAY -> "Daily allergy nasal spray • 2 reminder windows"
                     AnchorType.SHOWER -> "Daily baseline reset • 2 reminder windows"
+                    AnchorType.COOKING -> "Cook something at home daily • 2 windows"
                     AnchorType.HOME_MEAL -> "At least 1 healthy home-cooked meal daily • 2 windows"
                     AnchorType.BEDSHEET -> ""
                 }
@@ -238,17 +298,24 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(
                                 imageVector = anchor.icon(),
                                 contentDescription = null,
                                 tint = anchor.accentColor()
                             )
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(anchor.title, style = MaterialTheme.typography.titleMedium)
-                                Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    text = desc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                         Switch(
@@ -271,7 +338,7 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             TimeSlotButton(
-                                label = "Window 2",
+                                label = "Window 2 (Alarm)",
                                 timeText = cfg.time2.format12Hour(),
                                 accent = anchor.accentColor(),
                                 onClick = { onEditAnchorTime(anchor, 2) },
@@ -294,15 +361,18 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
                             imageVector = AnchorType.BEDSHEET.icon(),
                             contentDescription = null,
                             tint = accent
                         )
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text("Change Bedsheet (Weekly)", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 text = "Nags daily once overdue until changed",
@@ -361,7 +431,7 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f)
                         )
                         TimeSlotButton(
-                            label = "Window 2",
+                            label = "Window 2 (Alarm)",
                             timeText = cfg.time2.format12Hour(),
                             accent = accent,
                             onClick = { onEditAnchorTime(AnchorType.BEDSHEET, 2) },
@@ -387,8 +457,11 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Spa,
@@ -447,7 +520,7 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Cycle Start Date (Day 1 ON)",
                                     style = MaterialTheme.typography.labelMedium,
@@ -570,6 +643,13 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.height(8.dp))
                 DiagnosticRow(
+                    title = "Full-Screen Alarms",
+                    ok = canUseFullScreenIntent,
+                    actionLabel = "Allow",
+                    onAction = onOpenFullScreenAlarmSettings
+                )
+                Spacer(Modifier.height(8.dp))
+                DiagnosticRow(
                     title = "Unrestricted Battery",
                     ok = isIgnoringBatteryOptimizations,
                     actionLabel = "Optimize",
@@ -578,7 +658,7 @@ fun SettingsScreen(
                 if (!isIgnoringBatteryOptimizations) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Tip: Setting battery to Unrestricted prevents aggressive OEMs from delaying your anchor reminders.",
+                        text = "Tip: Setting battery to Unrestricted and allowing Full-Screen Alarms ensures Window-2 alarms ring immediately even on aggressive OEMs.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -671,7 +751,11 @@ private fun NumericStepperRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
+        ) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
@@ -723,6 +807,9 @@ private fun DiagnosticRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {

@@ -11,19 +11,22 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
- * Pure scheduling engine across all 4 depression/anxiety avoidance anchors:
- * - 3 daily anchors (Supplements, Shower, Home-Cooked Meal), each with 2 configurable critical times.
- * - 1 weekly anchor (Change Bedsheet), due every N days (default 7) with 2 reminder windows & daily nagging once due/overdue.
+ * Pure scheduling engine across all 6 depression/anxiety avoidance anchors:
+ * - 5 daily anchors (Supplements, Allergy Nasal Spray, Shower, Cooking, Home-Cooked Meal),
+ *   each with 2 configurable reminder windows.
+ * - 1 weekly anchor (Change Bedsheet), due every N days (default 7) with 2 reminder windows & daily nagging once overdue.
  *
- * Per-anchor [lastNotifiedMillisByAnchor] keeps each anchor's constant-nag cadence strictly independent
- * so firing or completing one anchor never resets or delays nagging for another pending anchor.
+ * Escalation behavior:
+ * - Window 1 -> standard notification + daytime constant nagging every [UserSettings.nagIntervalMinutes] (default 30m).
+ * - Window 2 (e.g., 9:00 PM) and AFTER Window 2 -> if [UserSettings.intenseAlarmAfterWindow2] is enabled,
+ *   escalates to a full-screen ringing alarm ([ReminderKind.CRITICAL_2] and [ReminderKind.INTENSE_NAG])
+ *   repeating every [UserSettings.intenseNagIntervalMinutes] (default 10m) until acknowledged (Done or Skipped)!
  */
 object ReminderScheduleCalculator {
 
     /** 60-second guard prevents double-firing if AlarmManager wakes slightly early due to clock drift. */
     private const val MIN_LEAD_SECONDS = 60L
 
-    /** Legacy single-anchor helper kept for direct unit testing of Supplements logic. */
     fun computeNextReminder(
         now: ZonedDateTime,
         settings: UserSettings,
@@ -42,7 +45,6 @@ object ReminderScheduleCalculator {
         )
     }
 
-    /** Computes the earliest upcoming reminder across all 4 enabled anchors. */
     fun computeNextAlarmAcrossAnchors(
         now: ZonedDateTime,
         settings: UserSettings,
@@ -71,9 +73,22 @@ object ReminderScheduleCalculator {
     }
 
     /**
+     * Returns whether an anchor has already passed its 2nd daily window today and is eligible for intense escalation.
+     */
+    fun isPastSecondWindowToday(
+        anchor: AnchorType,
+        now: ZonedDateTime,
+        settings: UserSettings
+    ): Boolean {
+        val sortedTimes = settings.scheduleFor(anchor).sortedTimes()
+        val secondTime = sortedTimes.getOrNull(1) ?: return false
+        val secondToday = ZonedDateTime.of(now.toLocalDate(), secondTime.toLocalTime(), now.zone)
+        return !now.plusSeconds(MIN_LEAD_SECONDS).isBefore(secondToday)
+    }
+
+    /**
      * Determines which anchors are due RIGHT NOW when an alarm fires at [now].
-     * Uses the same 60-second tolerance so simultaneous anchors (e.g., two reminders at 09:00)
-     * both fire cleanly in the same wake-up.
+     * Also returns whether intense escalation applies for each due anchor.
      */
     fun findDueAnchorsNow(
         now: ZonedDateTime,
@@ -93,8 +108,12 @@ object ReminderScheduleCalculator {
         for (anchor in AnchorType.entries) {
             val config = settings.scheduleFor(anchor)
             if (!config.enabled) continue
-
             if (!isAnchorActiveForDate(anchor, today, settings, records)) continue
+
+            val sortedTimes = config.sortedTimes()
+            val firstToday = ZonedDateTime.of(today, sortedTimes.first().toLocalTime(), zone)
+            val secondToday = sortedTimes.getOrNull(1)?.let { ZonedDateTime.of(today, it.toLocalTime(), zone) }
+            val pastSecondWindow = secondToday != null && !now.plusSeconds(MIN_LEAD_SECONDS).isBefore(secondToday)
 
             // Respect active snooze if still >60s in the future
             val snoozeMillis = snoozeByAnchor[anchor]
@@ -104,14 +123,16 @@ object ReminderScheduleCalculator {
                     continue
                 }
                 if (snoozeZdt.toLocalDate() == today && !snoozeZdt.isAfter(now.plusSeconds(MIN_LEAD_SECONDS))) {
-                    due += anchor to ReminderKind.SNOOZE
+                    val kind = if (pastSecondWindow && settings.intenseAlarmAfterWindow2) {
+                        ReminderKind.INTENSE_NAG
+                    } else {
+                        ReminderKind.SNOOZE
+                    }
+                    due += anchor to kind
                     continue
                 }
             }
 
-            val sortedTimes = config.sortedTimes()
-            val firstToday = ZonedDateTime.of(today, sortedTimes.first().toLocalTime(), zone)
-            val secondToday = sortedTimes.getOrNull(1)?.let { ZonedDateTime.of(today, it.toLocalTime(), zone) }
             val lastNotifiedToday = lastNotifiedByAnchor[anchor]
                 ?.takeIf { it > 0L }
                 ?.let { Instant.ofEpochMilli(it).atZone(zone) }
@@ -122,14 +143,14 @@ object ReminderScheduleCalculator {
                 continue
             }
 
-            // Did we already notify very recently (< 2 min ago)? Skip to prevent double-fires.
+            // Guard against double-firing within 2 minutes of last notification
             if (lastNotifiedToday != null && lastNotifiedToday.plusSeconds(120).isAfter(now)) {
                 continue
             }
 
-            // Check Critical Time 2 arrival
+            // Critical Time 2 arrival
             if (secondToday != null &&
-                !now.plusSeconds(MIN_LEAD_SECONDS).isBefore(secondToday) &&
+                pastSecondWindow &&
                 (lastNotifiedToday == null || lastNotifiedToday.isBefore(secondToday.minusSeconds(MIN_LEAD_SECONDS)))
             ) {
                 due += anchor to ReminderKind.CRITICAL_2
@@ -142,17 +163,26 @@ object ReminderScheduleCalculator {
                 continue
             }
 
-            // Constant nag interval elapsed since last notification today
-            if (settings.constantNagEnabled && settings.nagIntervalMinutes > 0) {
-                val interval = settings.nagIntervalMinutes.coerceIn(5, 240).toLong()
+            // Follow-up nagging (uses faster intense interval once past Window 2!)
+            val nagEnabled = settings.constantNagEnabled || (pastSecondWindow && settings.intenseAlarmAfterWindow2)
+            if (nagEnabled) {
+                val interval = if (pastSecondWindow && settings.intenseAlarmAfterWindow2) {
+                    settings.intenseNagIntervalMinutes.coerceIn(5, 120).toLong()
+                } else {
+                    settings.nagIntervalMinutes.coerceIn(5, 240).toLong()
+                }
                 val nextNag = lastNotifiedToday.plusMinutes(interval)
                 if (!now.plusSeconds(MIN_LEAD_SECONDS).isBefore(nextNag)) {
-                    due += anchor to ReminderKind.CONSTANT_NAG
+                    val kind = if (pastSecondWindow && settings.intenseAlarmAfterWindow2) {
+                        ReminderKind.INTENSE_NAG
+                    } else {
+                        ReminderKind.CONSTANT_NAG
+                    }
+                    due += anchor to kind
                     continue
                 }
             }
 
-            // Fallback: if this specific anchor was explicitly scheduled for this alarm instant
             if (anchor == triggeredAnchorHint && triggeredKindHint != null) {
                 due += anchor to triggeredKindHint
             }
@@ -179,7 +209,6 @@ object ReminderScheduleCalculator {
         val firstTime = sortedTimes.first()
         val secondTime = sortedTimes.getOrNull(1)
 
-        // Check whether this anchor needs reminders today or on a future date
         if (anchor.isWeekly) {
             val bedsheet = BedsheetCycleCalculator.calculate(settings, records, today)
             if (!bedsheet.isDueToday && !bedsheet.isOverdue) {
@@ -219,6 +248,7 @@ object ReminderScheduleCalculator {
         val secondToday = secondTime?.let { ZonedDateTime.of(today, it.toLocalTime(), zone) }
         val tomorrow = today.plusDays(1)
         val firstTomorrow = ZonedDateTime.of(tomorrow, firstTime.toLocalTime(), zone)
+        val pastSecondWindow = secondToday != null && !threshold.isBefore(secondToday)
 
         // Active snooze takes precedence while still in the future today.
         val snoozeTime = snoozeUntilEpochMillis
@@ -227,15 +257,18 @@ object ReminderScheduleCalculator {
             ?.takeIf { it.isAfter(threshold) && it.toLocalDate() == today }
 
         if (snoozeTime != null) {
+            val snoozeIsIntense = secondToday != null &&
+                settings.intenseAlarmAfterWindow2 &&
+                !snoozeTime.isBefore(secondToday)
             return ScheduledReminder(
                 anchorType = anchor,
                 triggerAt = snoozeTime,
-                kind = ReminderKind.SNOOZE,
+                kind = if (snoozeIsIntense) ReminderKind.INTENSE_NAG else ReminderKind.SNOOZE,
                 forDate = today
             )
         }
 
-        // Before Critical Time 1 today.
+        // Before Window 1 today.
         if (firstToday.isAfter(threshold)) {
             return ScheduledReminder(
                 anchorType = anchor,
@@ -245,7 +278,7 @@ object ReminderScheduleCalculator {
             )
         }
 
-        // At or after Critical Time 1 today, anchor still pending.
+        // At or after Window 1 today, anchor still pending.
         val candidates = mutableListOf<ScheduledReminder>()
 
         if (secondToday != null && secondToday.isAfter(threshold)) {
@@ -257,8 +290,19 @@ object ReminderScheduleCalculator {
             )
         }
 
-        if (settings.constantNagEnabled && settings.nagIntervalMinutes > 0) {
-            val interval = settings.nagIntervalMinutes.coerceIn(5, 240).toLong()
+        val shouldNag = if (pastSecondWindow && settings.intenseAlarmAfterWindow2) {
+            settings.intenseNagIntervalMinutes > 0
+        } else {
+            settings.constantNagEnabled && settings.nagIntervalMinutes > 0
+        }
+
+        if (shouldNag) {
+            val isIntense = pastSecondWindow && settings.intenseAlarmAfterWindow2
+            val interval = if (isIntense) {
+                settings.intenseNagIntervalMinutes.coerceIn(5, 120).toLong()
+            } else {
+                settings.nagIntervalMinutes.coerceIn(5, 240).toLong()
+            }
             val lastNotifiedToday = lastNotifiedEpochMillis
                 ?.takeIf { it > 0L }
                 ?.let { Instant.ofEpochMilli(it).atZone(zone) }
@@ -273,7 +317,7 @@ object ReminderScheduleCalculator {
                 candidates += ScheduledReminder(
                     anchorType = anchor,
                     triggerAt = nextNag,
-                    kind = ReminderKind.CONSTANT_NAG,
+                    kind = if (isIntense) ReminderKind.INTENSE_NAG else ReminderKind.CONSTANT_NAG,
                     forDate = today
                 )
             }
@@ -307,10 +351,11 @@ object ReminderScheduleCalculator {
     }
 
     private fun priorityRank(kind: ReminderKind): Int = when (kind) {
-        ReminderKind.CRITICAL_1 -> 0
-        ReminderKind.CRITICAL_2 -> 1
-        ReminderKind.SNOOZE -> 2
-        ReminderKind.CONSTANT_NAG -> 3
+        ReminderKind.CRITICAL_2 -> 0
+        ReminderKind.INTENSE_NAG -> 1
+        ReminderKind.CRITICAL_1 -> 2
+        ReminderKind.SNOOZE -> 3
+        ReminderKind.CONSTANT_NAG -> 4
     }
 
     fun computeSnoozeTargetMillis(

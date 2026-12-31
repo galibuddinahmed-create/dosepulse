@@ -111,7 +111,9 @@ object DriftWarningCalculator {
         // Pick the lowest-friction pending anchor to suggest first
         val frictionOrder = listOf(
             AnchorType.SUPPLEMENTS,
+            AnchorType.NASAL_SPRAY,
             AnchorType.SHOWER,
+            AnchorType.COOKING,
             AnchorType.HOME_MEAL,
             AnchorType.BEDSHEET
         )

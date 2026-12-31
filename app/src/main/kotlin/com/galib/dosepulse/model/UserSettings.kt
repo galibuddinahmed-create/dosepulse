@@ -37,32 +37,44 @@ data class AnchorScheduleConfig(
 }
 
 data class UserSettings(
-    // Anchor 1: Daily Supplements (2 critical daily times)
+    // Anchor 1: Daily Supplements
     val supplementsEnabled: Boolean = true,
     val criticalTime1: DailyTime = DailyTime(8, 0),
     val criticalTime2: DailyTime = DailyTime(20, 0),
 
-    // Anchor 2: Daily Shower (2 critical daily times)
+    // Anchor 2: Allergy Nasal Spray
+    val nasalSprayEnabled: Boolean = true,
+    val nasalSprayTime1: DailyTime = DailyTime(8, 30),
+    val nasalSprayTime2: DailyTime = DailyTime(20, 30),
+
+    // Anchor 3: Daily Shower
     val showerEnabled: Boolean = true,
     val showerTime1: DailyTime = DailyTime(9, 0),
     val showerTime2: DailyTime = DailyTime(21, 0),
 
-    // Anchor 3: Healthy Home-Cooked Meal (2 critical daily times)
+    // Anchor 4: Daily Cooking
+    val cookingEnabled: Boolean = true,
+    val cookingTime1: DailyTime = DailyTime(12, 0),
+    val cookingTime2: DailyTime = DailyTime(18, 30),
+
+    // Anchor 5: Healthy Home-Cooked Meal
     val mealEnabled: Boolean = true,
     val mealTime1: DailyTime = DailyTime(13, 0),
     val mealTime2: DailyTime = DailyTime(19, 30),
 
-    // Anchor 4: Change Bedsheet (once a week + daily nag once due/overdue)
+    // Anchor 6: Change Bedsheet (Weekly)
     val bedsheetEnabled: Boolean = true,
     val bedsheetIntervalDays: Int = 7,
-    val bedsheetTargetDayOfWeek: Int = DayOfWeek.SUNDAY.value, // 1=Mon .. 7=Sun
+    val bedsheetTargetDayOfWeek: Int = DayOfWeek.SUNDAY.value,
     val bedsheetTime1: DailyTime = DailyTime(11, 0),
     val bedsheetTime2: DailyTime = DailyTime(18, 0),
 
-    // Global reminder & nagging controls
+    // Global reminder & escalation controls
     val remindersEnabled: Boolean = true,
     val constantNagEnabled: Boolean = true,
     val nagIntervalMinutes: Int = 30,
+    val intenseAlarmAfterWindow2: Boolean = true,
+    val intenseNagIntervalMinutes: Int = 10,
     val snoozeMinutes: Int = 15,
 
     // Ashwagandha cycling (attached to Supplements anchor)
@@ -84,11 +96,12 @@ data class UserSettings(
 
     fun scheduleFor(anchor: AnchorType): AnchorScheduleConfig = when (anchor) {
         AnchorType.SUPPLEMENTS -> AnchorScheduleConfig(supplementsEnabled, criticalTime1, criticalTime2)
+        AnchorType.NASAL_SPRAY -> AnchorScheduleConfig(nasalSprayEnabled, nasalSprayTime1, nasalSprayTime2)
         AnchorType.SHOWER -> AnchorScheduleConfig(showerEnabled, showerTime1, showerTime2)
+        AnchorType.COOKING -> AnchorScheduleConfig(cookingEnabled, cookingTime1, cookingTime2)
         AnchorType.HOME_MEAL -> AnchorScheduleConfig(mealEnabled, mealTime1, mealTime2)
         AnchorType.BEDSHEET -> AnchorScheduleConfig(bedsheetEnabled, bedsheetTime1, bedsheetTime2)
     }
 
-    /** Legacy helper returning sorted critical times for Supplements. */
     fun sortedCriticalTimes(): List<DailyTime> = scheduleFor(AnchorType.SUPPLEMENTS).sortedTimes()
 }

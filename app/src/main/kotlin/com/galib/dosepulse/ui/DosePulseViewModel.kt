@@ -185,9 +185,11 @@ class DosePulseViewModel(
                     if (cycle.isOffWeek) "Supplements logged (Ashwagandha skipped — Off-week)"
                     else "Supplements marked Taken"
                 }
+                AnchorType.NASAL_SPRAY -> "Allergy nasal spray logged"
                 AnchorType.SHOWER -> "Daily shower logged — nice reset"
+                AnchorType.COOKING -> "Daily cooking logged — great momentum"
                 AnchorType.HOME_MEAL -> "Home-cooked meal logged"
-                AnchorType.BEDSHEET -> "Bedsheet changed — 7-day freshness reset"
+                AnchorType.BEDSHEET -> "Bedsheet changed — freshness reset"
             }
             _messages.tryEmit(msg)
         }
@@ -234,7 +236,9 @@ class DosePulseViewModel(
             repository.updateSettings { s ->
                 when (anchor) {
                     AnchorType.SUPPLEMENTS -> s.copy(supplementsEnabled = enabled)
+                    AnchorType.NASAL_SPRAY -> s.copy(nasalSprayEnabled = enabled)
                     AnchorType.SHOWER -> s.copy(showerEnabled = enabled)
+                    AnchorType.COOKING -> s.copy(cookingEnabled = enabled)
                     AnchorType.HOME_MEAL -> s.copy(mealEnabled = enabled)
                     AnchorType.BEDSHEET -> s.copy(bedsheetEnabled = enabled)
                 }
@@ -247,12 +251,14 @@ class DosePulseViewModel(
             repository.updateSettings { s ->
                 when (anchor) {
                     AnchorType.SUPPLEMENTS -> if (slot == 1) s.copy(criticalTime1 = time) else s.copy(criticalTime2 = time)
+                    AnchorType.NASAL_SPRAY -> if (slot == 1) s.copy(nasalSprayTime1 = time) else s.copy(nasalSprayTime2 = time)
                     AnchorType.SHOWER -> if (slot == 1) s.copy(showerTime1 = time) else s.copy(showerTime2 = time)
+                    AnchorType.COOKING -> if (slot == 1) s.copy(cookingTime1 = time) else s.copy(cookingTime2 = time)
                     AnchorType.HOME_MEAL -> if (slot == 1) s.copy(mealTime1 = time) else s.copy(mealTime2 = time)
                     AnchorType.BEDSHEET -> if (slot == 1) s.copy(bedsheetTime1 = time) else s.copy(bedsheetTime2 = time)
                 }
             }
-            _messages.tryEmit("${anchor.shortTitle} Time $slot set to ${time.format12Hour()}")
+            _messages.tryEmit("${anchor.shortTitle} Window $slot set to ${time.format12Hour()}")
         }
     }
 
@@ -283,6 +289,18 @@ class DosePulseViewModel(
     fun setNagIntervalMinutes(minutes: Int) {
         viewModelScope.launch {
             repository.updateSettings { it.copy(nagIntervalMinutes = minutes) }
+        }
+    }
+
+    fun setIntenseAlarmAfterWindow2(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(intenseAlarmAfterWindow2 = enabled) }
+        }
+    }
+
+    fun setIntenseNagIntervalMinutes(minutes: Int) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(intenseNagIntervalMinutes = minutes) }
         }
     }
 
@@ -333,6 +351,12 @@ class DosePulseViewModel(
         viewModelScope.launch {
             repository.sendTestNotification(anchor)
             _messages.tryEmit("Test reminder sent for ${anchor.shortTitle}")
+        }
+    }
+
+    fun triggerTestIntenseAlarm() {
+        viewModelScope.launch {
+            repository.triggerTestIntenseAlarm()
         }
     }
 

@@ -2,6 +2,7 @@ package com.galib.dosepulse.reminder
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -41,6 +42,19 @@ class NotificationHelper(private val context: Context) {
             lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
         }
 
+        // Silent channel sound because AlarmRingService plays the looping USAGE_ALARM audio directly
+        val intenseAlarmChannel = NotificationChannel(
+            CHANNEL_INTENSE_ALARM,
+            context.getString(R.string.channel_intense_alarm_name),
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = context.getString(R.string.channel_intense_alarm_desc)
+            setSound(null, null)
+            enableVibration(false)
+            setBypassDnd(true)
+            lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
+        }
+
         val cycleChannel = NotificationChannel(
             CHANNEL_CYCLE,
             context.getString(R.string.channel_cycle_name),
@@ -52,6 +66,7 @@ class NotificationHelper(private val context: Context) {
         }
 
         manager.createNotificationChannel(reminderChannel)
+        manager.createNotificationChannel(intenseAlarmChannel)
         manager.createNotificationChannel(cycleChannel)
     }
 
@@ -64,6 +79,78 @@ class NotificationHelper(private val context: Context) {
         } else {
             NotificationManagerCompat.from(context).areNotificationsEnabled()
         }
+    }
+
+    fun canUseFullScreenIntent(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.canUseFullScreenIntent()
+        } else {
+            true
+        }
+    }
+
+    fun buildIntenseAlarmNotification(
+        anchors: List<AnchorType>,
+        isTest: Boolean = false
+    ): Notification {
+        ensureChannels()
+
+        val alarmIntent = Intent(context, AlarmActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putStringArrayListExtra(
+                AlarmActivity.EXTRA_ANCHOR_NAMES,
+                ArrayList(anchors.map { it.dbValue })
+            )
+            putExtra(AlarmActivity.EXTRA_IS_TEST, isTest)
+        }
+        val fullScreenPending = PendingIntent.getActivity(
+            context,
+            REQ_FULL_SCREEN_ALARM,
+            alarmIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val stopIntent = Intent(context, AlarmRingService::class.java).apply {
+            action = AlarmRingService.ACTION_STOP_ALARM
+        }
+        val stopPending = PendingIntent.getService(
+            context,
+            REQ_STOP_ALARM,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val taskNames = if (anchors.isEmpty()) {
+            "Unfinished daily anchors"
+        } else {
+            anchors.joinToString(", ") { it.shortTitle }
+        }
+
+        val title = if (isTest) {
+            "DosePulse Intense Alarm Test"
+        } else {
+            "Unfinished Tasks Alarm (${anchors.size.coerceAtLeast(1)})"
+        }
+        val body = "Tap to open DosePulse and acknowledge: $taskNames"
+
+        return NotificationCompat.Builder(context, CHANNEL_INTENSE_ALARM)
+            .setSmallIcon(R.drawable.ic_notification_pill)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setContentIntent(fullScreenPending)
+            .setFullScreenIntent(fullScreenPending, true)
+            .addAction(0, "Open & Acknowledge", fullScreenPending)
+            .addAction(0, "Silence", stopPending)
+            .build()
     }
 
     @SuppressLint("MissingPermission")
@@ -155,9 +242,8 @@ class NotificationHelper(private val context: Context) {
         NotificationManagerCompat.from(context).cancel(anchor.notificationId)
     }
 
-    fun dismissAllReminders() {
-        val nm = NotificationManagerCompat.from(context)
-        AnchorType.entries.forEach { nm.cancel(it.notificationId) }
+    fun dismissIntenseAlarmNotification() {
+        NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID_INTENSE_ALARM)
     }
 
     private fun buildTitle(
@@ -175,30 +261,45 @@ class NotificationHelper(private val context: Context) {
                 cycleStatus.isFirstDayOfOffWeek -> "Supplements Due • Skip Ashwagandha Week Starts!"
                 cycleStatus.isOffWeek -> "Supplements Due • Skip Ashwagandha Today"
                 kind == ReminderKind.CRITICAL_1 -> "Take Your Daily Supplements"
-                kind == ReminderKind.CRITICAL_2 -> "2nd Window: Take Your Supplements"
+                kind.isIntenseTrigger -> "2nd Window Passed: Take Your Supplements!"
                 kind == ReminderKind.SNOOZE -> "Snooze Over — Take Supplements"
                 isOver24h -> "Over 24h Since Last Supplements!"
                 else -> "Still Pending: Daily Supplements"
             }
 
-            AnchorType.SHOWER -> when (kind) {
-                ReminderKind.CRITICAL_1 -> "Time for Your Daily Shower"
-                ReminderKind.CRITICAL_2 -> "Evening Check-In: Take a Quick Shower"
-                ReminderKind.SNOOZE -> "Snooze Over — Step Into the Shower"
-                ReminderKind.CONSTANT_NAG -> "Still Pending: Daily Shower"
+            AnchorType.NASAL_SPRAY -> when {
+                kind == ReminderKind.CRITICAL_1 -> "Take Your Allergy Nasal Spray"
+                kind.isIntenseTrigger -> "2nd Window Passed: Allergy Nasal Spray!"
+                kind == ReminderKind.SNOOZE -> "Snooze Over — Allergy Nasal Spray"
+                else -> "Still Pending: Allergy Nasal Spray"
             }
 
-            AnchorType.HOME_MEAL -> when (kind) {
-                ReminderKind.CRITICAL_1 -> "Eat a Healthy Home-Cooked Meal"
-                ReminderKind.CRITICAL_2 -> "Evening Window: Home-Cooked Meal"
-                ReminderKind.SNOOZE -> "Snooze Over — Eat a Home-Cooked Meal"
-                ReminderKind.CONSTANT_NAG -> "Still Pending: Home-Cooked Meal"
+            AnchorType.SHOWER -> when {
+                kind == ReminderKind.CRITICAL_1 -> "Time for Your Daily Shower"
+                kind.isIntenseTrigger -> "2nd Window Passed: Take a Shower!"
+                kind == ReminderKind.SNOOZE -> "Snooze Over — Step Into the Shower"
+                else -> "Still Pending: Daily Shower"
+            }
+
+            AnchorType.COOKING -> when {
+                kind == ReminderKind.CRITICAL_1 -> "Daily Cooking Anchor"
+                kind.isIntenseTrigger -> "2nd Window Passed: Daily Cooking!"
+                kind == ReminderKind.SNOOZE -> "Snooze Over — Cook Something Simple"
+                else -> "Still Pending: Daily Cooking"
+            }
+
+            AnchorType.HOME_MEAL -> when {
+                kind == ReminderKind.CRITICAL_1 -> "Eat a Healthy Home-Cooked Meal"
+                kind.isIntenseTrigger -> "2nd Window Passed: Home-Cooked Meal!"
+                kind == ReminderKind.SNOOZE -> "Snooze Over — Eat a Home-Cooked Meal"
+                else -> "Still Pending: Home-Cooked Meal"
             }
 
             AnchorType.BEDSHEET -> when {
                 bedsheetStatus.daysOverdue >= 2 -> "Bedsheet Overdue (${bedsheetStatus.daysOverdue}d) — Fresh Sheets Time"
                 bedsheetStatus.daysOverdue == 1 -> "Bedsheet Change Overdue by 1 Day"
                 kind == ReminderKind.SNOOZE -> "Snooze Over — Change Your Bedsheet"
+                kind.isIntenseTrigger -> "2nd Window Passed: Change Bedsheet!"
                 kind == ReminderKind.CONSTANT_NAG -> "Still Pending: Weekly Bedsheet Change"
                 else -> "Weekly Reset: Change Your Bedsheet"
             }
@@ -240,16 +341,28 @@ class NotificationHelper(private val context: Context) {
                 }
             }
 
+            AnchorType.NASAL_SPRAY -> {
+                lines += "$todayLabel • Daily Allergy Nasal Spray"
+                lines += "Takes 10 seconds — keep allergies and congestion from draining your sleep and mood."
+                shortText = "Quick 10-second dose • Tap ${anchor.doneLabel} or Skip"
+            }
+
             AnchorType.SHOWER -> {
                 lines += "$todayLabel • Daily Shower Anchor"
                 lines += "Even a quick 3-minute warm shower breaks inertia and lowers anxiety."
                 shortText = "Even a 3-minute shower counts • Tap ${anchor.doneLabel} or Skip"
             }
 
+            AnchorType.COOKING -> {
+                lines += "$todayLabel • Daily Cooking Anchor"
+                lines += "Cook something simple at home today — eggs, stir-fry, pasta, anything real."
+                shortText = "Keep it simple and cook at home • Tap ${anchor.doneLabel} or Skip"
+            }
+
             AnchorType.HOME_MEAL -> {
                 lines += "$todayLabel • Healthy Home-Cooked Meal Anchor"
-                lines += "Feed yourself one simple, nourishing home-cooked meal today — keep it easy, not fancy."
-                shortText = "One simple home-cooked meal today • Tap ${anchor.doneLabel} or Skip"
+                lines += "Feed yourself one nourishing home-cooked meal today — low blood sugar fuels anxiety."
+                shortText = "One healthy home-cooked meal today • Tap ${anchor.doneLabel} or Skip"
             }
 
             AnchorType.BEDSHEET -> {
@@ -272,7 +385,7 @@ class NotificationHelper(private val context: Context) {
         }
 
         if (settings.constantNagEnabled && !isTest) {
-            lines += "Will keep nudging every ${settings.nagIntervalMinutes}m until marked Done or Skipped."
+            lines += "Will keep nudging until marked Done or Skipped."
         }
 
         return shortText to lines
@@ -297,8 +410,13 @@ class NotificationHelper(private val context: Context) {
 
     companion object {
         const val CHANNEL_REMINDERS = "dose_reminders"
+        const val CHANNEL_INTENSE_ALARM = "dose_intense_alarm"
         const val CHANNEL_CYCLE = "ashwagandha_cycle"
+        const val NOTIFICATION_ID_INTENSE_ALARM = 4200
+
         private const val GROUP_KEY_ANCHORS = "com.galib.dosepulse.ANCHOR_REMINDERS"
         private const val REQ_OPEN_APP = 3001
+        private const val REQ_FULL_SCREEN_ALARM = 3201
+        private const val REQ_STOP_ALARM = 3202
     }
 }

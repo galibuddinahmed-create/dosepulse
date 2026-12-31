@@ -7,7 +7,11 @@ enum class ReminderKind(val wireValue: String) {
     CRITICAL_1("CRITICAL_1"),
     CRITICAL_2("CRITICAL_2"),
     CONSTANT_NAG("CONSTANT_NAG"),
+    INTENSE_NAG("INTENSE_NAG"),
     SNOOZE("SNOOZE");
+
+    val isIntenseTrigger: Boolean
+        get() = this == CRITICAL_2 || this == INTENSE_NAG
 
     companion object {
         fun fromWireValue(value: String?): ReminderKind =

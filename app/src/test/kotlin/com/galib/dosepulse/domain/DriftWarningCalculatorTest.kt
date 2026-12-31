@@ -25,7 +25,9 @@ class DriftWarningCalculatorTest {
         val settings = UserSettings()
         val recs = listOf(
             DoseRecord(today.toString(), AnchorType.SUPPLEMENTS, DoseStatus.TAKEN, 1000L),
+            DoseRecord(today.toString(), AnchorType.NASAL_SPRAY, DoseStatus.TAKEN, 1500L),
             DoseRecord(today.toString(), AnchorType.SHOWER, DoseStatus.TAKEN, 2000L),
+            DoseRecord(today.toString(), AnchorType.COOKING, DoseStatus.TAKEN, 2500L),
             DoseRecord(today.toString(), AnchorType.HOME_MEAL, DoseStatus.TAKEN, 3000L),
             DoseRecord(today.minusDays(2).toString(), AnchorType.BEDSHEET, DoseStatus.TAKEN, 4000L)
         )
@@ -33,7 +35,7 @@ class DriftWarningCalculatorTest {
         val drift = DriftWarningCalculator.calculate(settings, recs, bs, evening)
 
         assertEquals(DriftLevel.STEADY, drift.level)
-        assertEquals(3, drift.dailyCompletedCount)
+        assertEquals(5, drift.dailyCompletedCount)
         assertTrue(drift.signals.isEmpty())
     }
 
