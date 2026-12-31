@@ -15,6 +15,10 @@ import com.galib.dosepulse.model.UserSettings
 import com.galib.dosepulse.reminder.AlarmRingService
 import com.galib.dosepulse.reminder.NotificationHelper
 import com.galib.dosepulse.reminder.ReminderScheduler
+import com.galib.dosepulse.webhook.WebhookEventType
+import com.galib.dosepulse.webhook.WebhookManager
+import com.galib.dosepulse.webhook.WebhookRuntimeStatus
+import com.galib.dosepulse.webhook.WebhookTestResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,7 +35,8 @@ class DoseRepository(
     private val db: DoseDatabaseHelper,
     private val settingsStore: SettingsStore,
     private val scheduler: ReminderScheduler,
-    private val notificationHelper: NotificationHelper
+    private val notificationHelper: NotificationHelper,
+    private val webhookManager: WebhookManager
 ) {
     private val syncMutex = Mutex()
 
@@ -44,6 +49,7 @@ class DoseRepository(
     val settingsFlow: Flow<UserSettings> = settingsStore.settingsFlow
     val snoozeByAnchorFlow: Flow<Map<AnchorType, Long>> = settingsStore.snoozeByAnchorFlow
     val lastNotifiedByAnchorFlow: Flow<Map<AnchorType, Long>> = settingsStore.lastNotifiedByAnchorFlow
+    val webhookStatusFlow: StateFlow<WebhookRuntimeStatus> = webhookManager.runtimeStatusFlow
 
     suspend fun initializeAndSync() {
         withContext(Dispatchers.IO) {
@@ -52,6 +58,13 @@ class DoseRepository(
                 _records.value = db.getAllDesc()
                 resyncAlarmsLocked()
             }
+            runCatching { webhookManager.checkAndEnqueueDueDailySummaries() }
+        }
+    }
+
+    suspend fun refreshWebhookAndSummaries() {
+        withContext(Dispatchers.IO) {
+            runCatching { webhookManager.checkAndEnqueueDueDailySummaries() }
         }
     }
 
@@ -70,10 +83,11 @@ class DoseRepository(
         note: String = ""
     ) {
         withContext(Dispatchers.IO) {
-            syncMutex.withLock {
-                val settings = settingsStore.getSettingsSnapshot()
+            val recordedAt = System.currentTimeMillis()
+            val settings = syncMutex.withLock {
+                val snap = settingsStore.getSettingsSnapshot()
                 val isSupp = anchor == AnchorType.SUPPLEMENTS
-                val cycle = if (isSupp) AshwagandhaCycleCalculator.calculate(settings, date) else null
+                val cycle = if (isSupp) AshwagandhaCycleCalculator.calculate(snap, date) else null
                 val ashwaOffWeek = cycle?.isOffWeek == true
                 val ashwaSkipped = if (isSupp) (ashwagandhaSkippedOverride ?: ashwaOffWeek) else false
 
@@ -81,7 +95,7 @@ class DoseRepository(
                     dateIso = date.toString(),
                     anchorType = anchor,
                     status = DoseStatus.TAKEN,
-                    loggedAtEpochMillis = System.currentTimeMillis(),
+                    loggedAtEpochMillis = recordedAt,
                     ashwagandhaSkipped = ashwaSkipped,
                     ashwagandhaOffWeek = ashwaOffWeek,
                     note = note.trim()
@@ -93,8 +107,20 @@ class DoseRepository(
                     settingsStore.setSnoozeUntilMillis(anchor, null)
                     notificationHelper.dismissAnchorReminder(anchor)
                 }
-                stopIntenseAlarmIfNoPendingLeftLocked(settings)
+                stopIntenseAlarmIfNoPendingLeftLocked(snap)
                 resyncAlarmsLocked()
+                snap
+            }
+            // Non-blocking additive webhook enqueue (offline-safe via SQLite + WorkManager).
+            runCatching {
+                webhookManager.onAnchorEvent(
+                    eventType = WebhookEventType.ANCHOR_TAKEN,
+                    anchor = anchor,
+                    forDate = date,
+                    settings = settings,
+                    recordedAtMillis = recordedAt,
+                    note = note.trim()
+                )
             }
         }
     }
@@ -105,16 +131,17 @@ class DoseRepository(
         note: String = ""
     ) {
         withContext(Dispatchers.IO) {
-            syncMutex.withLock {
-                val settings = settingsStore.getSettingsSnapshot()
+            val recordedAt = System.currentTimeMillis()
+            val settings = syncMutex.withLock {
+                val snap = settingsStore.getSettingsSnapshot()
                 val isSupp = anchor == AnchorType.SUPPLEMENTS
-                val cycle = if (isSupp) AshwagandhaCycleCalculator.calculate(settings, date) else null
+                val cycle = if (isSupp) AshwagandhaCycleCalculator.calculate(snap, date) else null
 
                 val record = DoseRecord(
                     dateIso = date.toString(),
                     anchorType = anchor,
                     status = DoseStatus.SKIPPED,
-                    loggedAtEpochMillis = System.currentTimeMillis(),
+                    loggedAtEpochMillis = recordedAt,
                     ashwagandhaSkipped = isSupp,
                     ashwagandhaOffWeek = cycle?.isOffWeek == true,
                     note = note.trim()
@@ -126,24 +153,52 @@ class DoseRepository(
                     settingsStore.setSnoozeUntilMillis(anchor, null)
                     notificationHelper.dismissAnchorReminder(anchor)
                 }
-                stopIntenseAlarmIfNoPendingLeftLocked(settings)
+                stopIntenseAlarmIfNoPendingLeftLocked(snap)
                 resyncAlarmsLocked()
+                snap
+            }
+            runCatching {
+                webhookManager.onAnchorEvent(
+                    eventType = WebhookEventType.ANCHOR_SKIPPED,
+                    anchor = anchor,
+                    forDate = date,
+                    settings = settings,
+                    recordedAtMillis = recordedAt,
+                    note = note.trim()
+                )
             }
         }
     }
 
     suspend fun updateRecord(record: DoseRecord) {
         withContext(Dispatchers.IO) {
-            syncMutex.withLock {
-                val settings = settingsStore.getSettingsSnapshot()
+            val recordedAt = System.currentTimeMillis()
+            val settings = syncMutex.withLock {
+                val snap = settingsStore.getSettingsSnapshot()
                 db.upsert(record)
                 _records.value = db.getAllDesc()
                 if (record.dateIso == LocalDate.now().toString() || record.anchorType.isWeekly) {
                     settingsStore.setSnoozeUntilMillis(record.anchorType, null)
                     notificationHelper.dismissAnchorReminder(record.anchorType)
                 }
-                stopIntenseAlarmIfNoPendingLeftLocked(settings)
+                stopIntenseAlarmIfNoPendingLeftLocked(snap)
                 resyncAlarmsLocked()
+                snap
+            }
+            val eventType = if (record.status == DoseStatus.TAKEN) {
+                WebhookEventType.ANCHOR_TAKEN
+            } else {
+                WebhookEventType.ANCHOR_SKIPPED
+            }
+            runCatching {
+                webhookManager.onAnchorEvent(
+                    eventType = eventType,
+                    anchor = record.anchorType,
+                    forDate = record.date,
+                    settings = settings,
+                    recordedAtMillis = recordedAt,
+                    note = record.note
+                )
             }
         }
     }
@@ -164,12 +219,13 @@ class DoseRepository(
 
     suspend fun snoozeAnchors(anchors: List<AnchorType>, minutesOverride: Int? = null) {
         withContext(Dispatchers.IO) {
-            syncMutex.withLock {
-                val settings = settingsStore.getSettingsSnapshot()
-                val minutes = minutesOverride ?: settings.snoozeMinutes
+            val recordedAt = System.currentTimeMillis()
+            val (settings, minutes) = syncMutex.withLock {
+                val snap = settingsStore.getSettingsSnapshot()
+                val mins = minutesOverride ?: snap.snoozeMinutes
                 val targetMillis = ReminderScheduleCalculator.computeSnoozeTargetMillis(
-                    nowEpochMillis = System.currentTimeMillis(),
-                    snoozeMinutes = minutes
+                    nowEpochMillis = recordedAt,
+                    snoozeMinutes = mins
                 )
                 for (anchor in anchors) {
                     settingsStore.setSnoozeUntilMillis(anchor, targetMillis)
@@ -177,17 +233,52 @@ class DoseRepository(
                 }
                 AlarmRingService.stop(appContext)
                 resyncAlarmsLocked()
+                snap to mins
+            }
+            val today = LocalDate.now()
+            for (anchor in anchors) {
+                runCatching {
+                    webhookManager.onAnchorEvent(
+                        eventType = WebhookEventType.ANCHOR_SNOOZED,
+                        anchor = anchor,
+                        forDate = today,
+                        settings = settings,
+                        recordedAtMillis = recordedAt,
+                        note = "Snoozed ${minutes}m"
+                    )
+                }
             }
         }
     }
 
     suspend fun updateSettings(transform: (UserSettings) -> UserSettings) {
         withContext(Dispatchers.IO) {
-            syncMutex.withLock {
+            val updated = syncMutex.withLock {
                 settingsStore.updateSettings(transform)
                 resyncAlarmsLocked()
+                settingsStore.getSettingsSnapshot()
             }
+            runCatching { webhookManager.onSettingsUpdated(updated) }
         }
+    }
+
+    suspend fun sendWebhookTest(urlOverride: String? = null, secretOverride: String? = null): WebhookTestResult =
+        webhookManager.sendTestEvent(urlOverride, secretOverride)
+
+    suspend fun saveWebhookSecret(secret: String) {
+        webhookManager.saveSecret(secret)
+    }
+
+    suspend fun clearWebhookSecret() {
+        webhookManager.clearSecret()
+    }
+
+    suspend fun clearWebhookQueue() {
+        webhookManager.clearQueue()
+    }
+
+    suspend fun retryWebhookQueue() {
+        webhookManager.retryFailedAndDrain()
     }
 
     suspend fun handleAlarmFired(

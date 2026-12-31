@@ -19,6 +19,9 @@ import com.galib.dosepulse.model.DoseStatus
 import com.galib.dosepulse.model.DriftWarningStatus
 import com.galib.dosepulse.model.ScheduledReminder
 import com.galib.dosepulse.model.UserSettings
+import com.galib.dosepulse.webhook.WebhookRuntimeStatus
+import com.galib.dosepulse.webhook.WebhookTestResult
+import com.galib.dosepulse.webhook.WebhookUrlValidator
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,7 +62,10 @@ data class DosePulseUiState(
     val nextReminder: ScheduledReminder? = null,
     val nextReminderByAnchor: Map<AnchorType, ScheduledReminder?> = emptyMap(),
     val historyAnchorFilter: AnchorType? = null,
-    val historyStatusFilter: HistoryStatusFilter = HistoryStatusFilter.ALL
+    val historyStatusFilter: HistoryStatusFilter = HistoryStatusFilter.ALL,
+    val webhookStatus: WebhookRuntimeStatus = WebhookRuntimeStatus(),
+    val webhookTestInProgress: Boolean = false,
+    val lastWebhookTestResult: WebhookTestResult? = null
 ) {
     val activeStats: DoseStats
         get() = historyAnchorFilter?.let { statsByAnchor[it] } ?: overallStats
@@ -83,6 +89,7 @@ class DosePulseViewModel(
 
     private val historyAnchorFilter = MutableStateFlow<AnchorType?>(null)
     private val historyStatusFilter = MutableStateFlow(HistoryStatusFilter.ALL)
+    private val webhookTestState = MutableStateFlow<Pair<Boolean, WebhookTestResult?>>(false to null)
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 6)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
@@ -97,8 +104,20 @@ class DosePulseViewModel(
     private val filtersFlow = combine(historyAnchorFilter, historyStatusFilter) { a, s -> a to s }
     private val runtimeMapsFlow = combine(
         repository.snoozeByAnchorFlow,
-        repository.lastNotifiedByAnchorFlow
-    ) { snooze, lastNotified -> snooze to lastNotified }
+        repository.lastNotifiedByAnchorFlow,
+        repository.webhookStatusFlow,
+        webhookTestState
+    ) { snooze, lastNotified, whStatus, (testing, testResult) ->
+        RuntimeBundle(snooze, lastNotified, whStatus, testing, testResult)
+    }
+
+    private data class RuntimeBundle(
+        val snooze: Map<AnchorType, Long>,
+        val lastNotified: Map<AnchorType, Long>,
+        val webhookStatus: WebhookRuntimeStatus,
+        val webhookTesting: Boolean,
+        val lastWebhookTest: WebhookTestResult?
+    )
 
     val uiState: StateFlow<DosePulseUiState> = combine(
         repository.settingsFlow,
@@ -106,7 +125,9 @@ class DosePulseViewModel(
         runtimeMapsFlow,
         filtersFlow,
         clockTickFlow
-    ) { settings, records, (snoozeMap, lastNotifiedMap), (anchorFilter, statusFilter), now ->
+    ) { settings, records, runtime, (anchorFilter, statusFilter), now ->
+        val snoozeMap = runtime.snooze
+        val lastNotifiedMap = runtime.lastNotified
         val today = now.toLocalDate()
         val nowMillis = now.toInstant().toEpochMilli()
 
@@ -155,7 +176,10 @@ class DosePulseViewModel(
             nextReminder = nextGlobal,
             nextReminderByAnchor = nextByAnchor,
             historyAnchorFilter = anchorFilter,
-            historyStatusFilter = statusFilter
+            historyStatusFilter = statusFilter,
+            webhookStatus = runtime.webhookStatus,
+            webhookTestInProgress = runtime.webhookTesting,
+            lastWebhookTestResult = runtime.lastWebhookTest
         )
     }.stateIn(
         scope = viewModelScope,
@@ -173,6 +197,7 @@ class DosePulseViewModel(
         viewModelScope.launch {
             repository.refreshRecords()
             repository.resyncAlarms()
+            repository.refreshWebhookAndSummaries()
         }
     }
 
@@ -357,6 +382,87 @@ class DosePulseViewModel(
     fun triggerTestIntenseAlarm() {
         viewModelScope.launch {
             repository.triggerTestIntenseAlarm()
+        }
+    }
+
+    // ---- Assistant Webhook Export ----
+
+    fun setWebhookEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(webhookEnabled = enabled) }
+            _messages.tryEmit(if (enabled) "Webhook export enabled" else "Webhook export disabled")
+        }
+    }
+
+    fun saveWebhookUrl(url: String) {
+        val trimmed = url.trim()
+        val error = WebhookUrlValidator.validate(trimmed)
+        if (error != null) {
+            _messages.tryEmit(error)
+            return
+        }
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(webhookUrl = trimmed) }
+            _messages.tryEmit("Webhook URL saved")
+        }
+    }
+
+    fun saveWebhookSecret(secret: String) {
+        val trimmed = secret.trim()
+        if (trimmed.isEmpty()) {
+            _messages.tryEmit("Shared secret cannot be empty")
+            return
+        }
+        viewModelScope.launch {
+            repository.saveWebhookSecret(trimmed)
+            _messages.tryEmit("Shared secret encrypted & saved")
+        }
+    }
+
+    fun clearWebhookSecret() {
+        viewModelScope.launch {
+            repository.clearWebhookSecret()
+            _messages.tryEmit("Shared secret cleared")
+        }
+    }
+
+    fun setWebhookDailySummaryEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(webhookDailySummaryEnabled = enabled) }
+        }
+    }
+
+    fun setWebhookDailySummaryTime(time: DailyTime) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(webhookDailySummaryTime = time) }
+            _messages.tryEmit("Daily summary time set to ${time.format12Hour()}")
+        }
+    }
+
+    fun sendWebhookTest(urlDraft: String? = null, secretDraft: String? = null) {
+        if (webhookTestState.value.first) return
+        viewModelScope.launch {
+            webhookTestState.value = true to null
+            val res = repository.sendWebhookTest(
+                urlOverride = urlDraft?.takeIf { it.isNotBlank() },
+                secretOverride = secretDraft?.takeIf { it.isNotBlank() }
+            )
+            webhookTestState.value = false to res
+            _messages.tryEmit(res.message)
+        }
+    }
+
+    fun clearWebhookQueue() {
+        viewModelScope.launch {
+            repository.clearWebhookQueue()
+            _messages.tryEmit("Webhook queue cleared")
+        }
+    }
+
+    fun retryWebhookQueue() {
+        viewModelScope.launch {
+            repository.retryWebhookQueue()
+            _messages.tryEmit("Retrying queued webhook events")
         }
     }
 

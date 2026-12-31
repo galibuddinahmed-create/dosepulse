@@ -62,6 +62,7 @@ fun DosePulseRoot(
 
     var selectedTab by rememberSaveable { mutableStateOf(DoseTab.TODAY) }
     var editingTimeTarget by remember { mutableStateOf<Pair<AnchorType, Int>?>(null) }
+    var showWebhookSummaryTimePicker by remember { mutableStateOf(false) }
     var skippingAnchor by remember { mutableStateOf<AnchorType?>(null) }
     var showStartDatePicker by remember { mutableStateOf(false) }
     var pickingAnchorForDate by remember { mutableStateOf<LocalDate?>(null) }
@@ -180,6 +181,15 @@ fun DosePulseRoot(
                     onPickAshwaStartDate = { showStartDatePicker = true },
                     onSaveStackLabel = viewModel::setSupplementStackLabel,
                     onToggleDynamicAccent = viewModel::setDynamicOledAccent,
+                    onToggleWebhookEnabled = viewModel::setWebhookEnabled,
+                    onSaveWebhookUrl = viewModel::saveWebhookUrl,
+                    onSaveWebhookSecret = viewModel::saveWebhookSecret,
+                    onClearWebhookSecret = viewModel::clearWebhookSecret,
+                    onToggleWebhookDailySummary = viewModel::setWebhookDailySummaryEnabled,
+                    onEditWebhookSummaryTime = { showWebhookSummaryTimePicker = true },
+                    onSendWebhookTest = viewModel::sendWebhookTest,
+                    onClearWebhookQueue = viewModel::clearWebhookQueue,
+                    onRetryWebhookQueue = viewModel::retryWebhookQueue,
                     onRequestNotificationPermission = onRequestNotificationPermission,
                     onOpenExactAlarmSettings = onOpenExactAlarmSettings,
                     onOpenFullScreenAlarmSettings = onOpenFullScreenAlarmSettings,
@@ -222,6 +232,18 @@ fun DosePulseRoot(
                 onConfirm = { pickedDate ->
                     viewModel.setAshwagandhaStartDate(pickedDate)
                     showStartDatePicker = false
+                }
+            )
+        }
+
+        if (showWebhookSummaryTimePicker) {
+            CriticalTimePickerDialog(
+                title = "Daily Summary Time",
+                initialTime = state.settings.webhookDailySummaryTime,
+                onDismiss = { showWebhookSummaryTimePicker = false },
+                onConfirm = { picked ->
+                    viewModel.setWebhookDailySummaryTime(picked)
+                    showWebhookSummaryTimePicker = false
                 }
             )
         }

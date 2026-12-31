@@ -18,16 +18,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AlarmOn
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
@@ -47,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.galib.dosepulse.model.AnchorType
 import com.galib.dosepulse.ui.DosePulseUiState
@@ -54,7 +61,10 @@ import com.galib.dosepulse.ui.components.OledCard
 import com.galib.dosepulse.ui.components.StatusPill
 import com.galib.dosepulse.ui.components.accentColor
 import com.galib.dosepulse.ui.components.icon
+import com.galib.dosepulse.webhook.WebhookUrlValidator
 import java.time.DayOfWeek
+import java.time.Instant
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -85,6 +95,15 @@ fun SettingsScreen(
     onPickAshwaStartDate: () -> Unit,
     onSaveStackLabel: (String) -> Unit,
     onToggleDynamicAccent: (Boolean) -> Unit,
+    onToggleWebhookEnabled: (Boolean) -> Unit,
+    onSaveWebhookUrl: (String) -> Unit,
+    onSaveWebhookSecret: (String) -> Unit,
+    onClearWebhookSecret: () -> Unit,
+    onToggleWebhookDailySummary: (Boolean) -> Unit,
+    onEditWebhookSummaryTime: () -> Unit,
+    onSendWebhookTest: (String?, String?) -> Unit,
+    onClearWebhookQueue: () -> Unit,
+    onRetryWebhookQueue: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onOpenExactAlarmSettings: () -> Unit,
     onOpenFullScreenAlarmSettings: () -> Unit,
@@ -93,9 +112,14 @@ fun SettingsScreen(
 ) {
     val dateFmt = remember { DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault()) }
     val shortDateFmt = remember { DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()) }
+    val dateTimeFmt = remember { DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.getDefault()) }
     var stackDraft by remember(state.settings.supplementStackLabel) {
         mutableStateOf(state.settings.supplementStackLabel)
     }
+    var webhookUrlDraft by remember(state.settings.webhookUrl) {
+        mutableStateOf(state.settings.webhookUrl)
+    }
+    var webhookSecretDraft by remember { mutableStateOf("") }
 
     LazyColumn(
         modifier = Modifier
@@ -616,6 +640,304 @@ fun SettingsScreen(
                     checked = state.settings.dynamicOledAccent,
                     onCheckedChange = onToggleDynamicAccent
                 )
+            }
+        }
+
+        // Assistant Webhook Export Section
+        item {
+            val wh = state.webhookStatus
+            val urlValidationError = remember(webhookUrlDraft) {
+                if (webhookUrlDraft.isBlank()) null else WebhookUrlValidator.validate(webhookUrlDraft)
+            }
+            val effectiveUrlValid = WebhookUrlValidator.isValid(webhookUrlDraft)
+            val canSendTest = effectiveUrlValid && (webhookSecretDraft.isNotBlank() || wh.hasSecretSaved)
+
+            OledCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudUpload,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Assistant Webhook",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = "HTTPS + HMAC-SHA256 export of anchor events (off by default)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = state.settings.webhookEnabled,
+                        onCheckedChange = onToggleWebhookEnabled
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                // Webhook URL field (HTTPS only, inline validation)
+                OutlinedTextField(
+                    value = webhookUrlDraft,
+                    onValueChange = { webhookUrlDraft = it.take(300) },
+                    label = { Text("Webhook URL (https://...)") },
+                    placeholder = { Text("https://assistant.example.com/dosepulse") },
+                    singleLine = true,
+                    isError = urlValidationError != null,
+                    supportingText = {
+                        when {
+                            urlValidationError != null -> Text(urlValidationError)
+                            state.settings.webhookEnabled && webhookUrlDraft.isBlank() ->
+                                Text("Enter an HTTPS URL to queue and deliver events")
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                )
+
+                if (webhookUrlDraft.trim() != state.settings.webhookUrl) {
+                    Spacer(Modifier.height(6.dp))
+                    FilledTonalButton(
+                        onClick = { onSaveWebhookUrl(webhookUrlDraft.trim()) },
+                        enabled = effectiveUrlValid,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Save Webhook URL")
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                // Shared Secret field (password masked, hardware-encrypted via AndroidKeyStore)
+                OutlinedTextField(
+                    value = webhookSecretDraft,
+                    onValueChange = { webhookSecretDraft = it.take(256) },
+                    label = {
+                        Text(
+                            if (wh.hasSecretSaved) "Replace shared secret (encrypted)"
+                            else "Shared secret (HMAC-SHA256)"
+                        )
+                    },
+                    placeholder = {
+                        Text(if (wh.hasSecretSaved) "•••••••••••• (saved securely)" else "Enter shared secret")
+                    },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                )
+
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (webhookSecretDraft.isNotBlank()) {
+                        FilledTonalButton(
+                            onClick = {
+                                onSaveWebhookSecret(webhookSecretDraft)
+                                webhookSecretDraft = ""
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Save Secret")
+                        }
+                    } else if (wh.hasSecretSaved) {
+                        StatusPill(
+                            text = "Secret saved (AES-GCM)",
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.primary,
+                            icon = Icons.Rounded.Lock
+                        )
+                        Spacer(Modifier.weight(1f))
+                        OutlinedButton(
+                            onClick = onClearWebhookSecret,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text("Clear", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+
+                // Daily summary toggle & time picker
+                SettingSwitchRow(
+                    title = "Daily Summary Event",
+                    subtitle = "Sends per-anchor taken/skipped counts once daily (catches up on next open if phone was off)",
+                    checked = state.settings.webhookDailySummaryEnabled,
+                    enabled = state.settings.webhookEnabled,
+                    onCheckedChange = onToggleWebhookDailySummary
+                )
+
+                if (state.settings.webhookDailySummaryEnabled) {
+                    Spacer(Modifier.height(8.dp))
+                    TimeSlotButton(
+                        label = "Daily summary time",
+                        timeText = state.settings.webhookDailySummaryTime.format12Hour(),
+                        accent = MaterialTheme.colorScheme.tertiary,
+                        onClick = onEditWebhookSummaryTime,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                // Send test event button
+                Button(
+                    onClick = {
+                        onSendWebhookTest(
+                            webhookUrlDraft.trim().takeIf { it.isNotBlank() },
+                            webhookSecretDraft.trim().takeIf { it.isNotBlank() }
+                        )
+                    },
+                    enabled = canSendTest && !state.webhookTestInProgress,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    if (state.webhookTestInProgress) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Sending test event...")
+                    } else {
+                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Send Test Event")
+                    }
+                }
+
+                state.lastWebhookTestResult?.let { testRes ->
+                    Spacer(Modifier.height(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (testRes.success) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                        } else {
+                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (testRes.success) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                            else MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = testRes.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (testRes.success) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                // Status & Offline Queue Readout
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val lastSentLabel = wh.lastSuccessAtMillis?.let { ms ->
+                            Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(dateTimeFmt)
+                        } ?: "Never"
+
+                        Text(
+                            text = "Last successful send: $lastSentLabel",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+
+                        val q = wh.queueStats
+                        val queueLine = buildString {
+                            append("Queued unsent events: ${q.totalQueued}")
+                            val details = mutableListOf<String>()
+                            if (q.pendingCount > 0) details += "${q.pendingCount} pending"
+                            if (q.permanentFailCount > 0) details += "${q.permanentFailCount} permanent fail"
+                            if (q.exhaustedCount > 0) details += "${q.exhaustedCount} exhausted"
+                            if (details.isNotEmpty()) append(" (${details.joinToString(", ")})")
+                        }
+                        Text(
+                            text = queueLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (q.permanentFailCount > 0 || q.exhaustedCount > 0) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+
+                        if (!wh.lastError.isNullOrBlank()) {
+                            Text(
+                                text = "Last error: ${wh.lastError}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onClearWebhookQueue,
+                        enabled = wh.queueStats.totalQueued > 0,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Clear Queue")
+                    }
+                    FilledTonalButton(
+                        onClick = onRetryWebhookQueue,
+                        enabled = state.settings.webhookEnabled && wh.queueStats.totalQueued > 0,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Retry Now")
+                    }
+                }
             }
         }
 

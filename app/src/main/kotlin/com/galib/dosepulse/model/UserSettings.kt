@@ -85,7 +85,13 @@ data class UserSettings(
 
     // Stack label & appearance
     val supplementStackLabel: String = "Daily Supplements + Ashwagandha",
-    val dynamicOledAccent: Boolean = false
+    val dynamicOledAccent: Boolean = false,
+
+    // Assistant Webhook Export (strictly OFF by default; HTTPS only)
+    val webhookEnabled: Boolean = false,
+    val webhookUrl: String = "",
+    val webhookDailySummaryEnabled: Boolean = true,
+    val webhookDailySummaryTime: DailyTime = DailyTime(23, 59)
 ) {
     val ashwagandhaCycleStartDate: LocalDate
         get() = runCatching { LocalDate.parse(ashwagandhaCycleStartIso) }

@@ -7,15 +7,21 @@ import android.database.sqlite.SQLiteOpenHelper
 import com.galib.dosepulse.model.AnchorType
 import com.galib.dosepulse.model.DoseRecord
 import com.galib.dosepulse.model.DoseStatus
+import com.galib.dosepulse.webhook.WebhookQueueItem
+import com.galib.dosepulse.webhook.WebhookQueueStats
+import com.galib.dosepulse.webhook.WebhookQueueStatus
+import com.galib.dosepulse.webhook.WebhookQueueStore
 
 class DoseDatabaseHelper(context: Context) : SQLiteOpenHelper(
     context.applicationContext,
     DB_NAME,
     null,
     DB_VERSION
-) {
+), WebhookQueueStore {
+
     override fun onCreate(db: SQLiteDatabase) {
         createAnchorRecordsTable(db)
+        createWebhookQueueTable(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -45,6 +51,9 @@ class DoseDatabaseHelper(context: Context) : SQLiteOpenHelper(
                 """.trimIndent()
             )
         }
+        if (oldVersion < 3) {
+            createWebhookQueueTable(db)
+        }
     }
 
     private fun createAnchorRecordsTable(db: SQLiteDatabase) {
@@ -69,6 +78,29 @@ class DoseDatabaseHelper(context: Context) : SQLiteOpenHelper(
             "CREATE INDEX IF NOT EXISTS idx_anchor_records_type_date ON $TABLE_ANCHOR_RECORDS($COL_ANCHOR_TYPE, $COL_DATE_ISO DESC)"
         )
     }
+
+    private fun createWebhookQueueTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_WEBHOOK_QUEUE (
+                $WQ_ID INTEGER PRIMARY KEY AUTOINCREMENT,
+                $WQ_EVENT_TYPE TEXT NOT NULL,
+                $WQ_PAYLOAD_JSON TEXT NOT NULL,
+                $WQ_CREATED_AT INTEGER NOT NULL,
+                $WQ_ATTEMPTS INTEGER NOT NULL DEFAULT 0,
+                $WQ_NEXT_RETRY_AT INTEGER NOT NULL DEFAULT 0,
+                $WQ_STATUS TEXT NOT NULL DEFAULT '${WebhookQueueStatus.PENDING.dbValue}',
+                $WQ_LAST_ERROR TEXT NOT NULL DEFAULT '',
+                $WQ_LAST_HTTP_STATUS INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_webhook_queue_status_created ON $TABLE_WEBHOOK_QUEUE($WQ_STATUS, $WQ_CREATED_AT ASC, $WQ_ID ASC)"
+        )
+    }
+
+    // ---- Anchor Records ----
 
     @Synchronized
     fun upsert(record: DoseRecord) {
@@ -117,6 +149,129 @@ class DoseDatabaseHelper(context: Context) : SQLiteOpenHelper(
         return list
     }
 
+    // ---- Webhook Offline Queue (FIFO chronological) ----
+
+    @Synchronized
+    override fun enqueue(eventType: String, payloadJson: String, createdAtMillis: Long): Long {
+        val values = ContentValues().apply {
+            put(WQ_EVENT_TYPE, eventType)
+            put(WQ_PAYLOAD_JSON, payloadJson)
+            put(WQ_CREATED_AT, createdAtMillis)
+            put(WQ_ATTEMPTS, 0)
+            put(WQ_NEXT_RETRY_AT, 0L)
+            put(WQ_STATUS, WebhookQueueStatus.PENDING.dbValue)
+            put(WQ_LAST_ERROR, "")
+            put(WQ_LAST_HTTP_STATUS, 0)
+        }
+        return writableDatabase.insert(TABLE_WEBHOOK_QUEUE, null, values)
+    }
+
+    @Synchronized
+    override fun getPendingChronological(): List<WebhookQueueItem> {
+        val list = mutableListOf<WebhookQueueItem>()
+        readableDatabase.query(
+            TABLE_WEBHOOK_QUEUE,
+            WQ_COLUMNS,
+            "$WQ_STATUS = ?",
+            arrayOf(WebhookQueueStatus.PENDING.dbValue),
+            null,
+            null,
+            "$WQ_CREATED_AT ASC, $WQ_ID ASC"
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                list += cursor.toWebhookItem()
+            }
+        }
+        return list
+    }
+
+    @Synchronized
+    override fun deleteById(id: Long) {
+        writableDatabase.delete(TABLE_WEBHOOK_QUEUE, "$WQ_ID = ?", arrayOf(id.toString()))
+    }
+
+    @Synchronized
+    override fun markRetry(
+        id: Long,
+        attempts: Int,
+        nextRetryAtMillis: Long,
+        httpStatus: Int,
+        error: String
+    ) {
+        val values = ContentValues().apply {
+            put(WQ_ATTEMPTS, attempts)
+            put(WQ_NEXT_RETRY_AT, nextRetryAtMillis)
+            put(WQ_STATUS, WebhookQueueStatus.PENDING.dbValue)
+            put(WQ_LAST_HTTP_STATUS, httpStatus)
+            put(WQ_LAST_ERROR, error.take(240))
+        }
+        writableDatabase.update(TABLE_WEBHOOK_QUEUE, values, "$WQ_ID = ?", arrayOf(id.toString()))
+    }
+
+    @Synchronized
+    override fun markPermanentFail(id: Long, attempts: Int, httpStatus: Int, error: String) {
+        val values = ContentValues().apply {
+            put(WQ_ATTEMPTS, attempts)
+            put(WQ_STATUS, WebhookQueueStatus.PERMANENT_FAIL.dbValue)
+            put(WQ_LAST_HTTP_STATUS, httpStatus)
+            put(WQ_LAST_ERROR, error.take(240))
+        }
+        writableDatabase.update(TABLE_WEBHOOK_QUEUE, values, "$WQ_ID = ?", arrayOf(id.toString()))
+    }
+
+    @Synchronized
+    override fun markExhausted(id: Long, attempts: Int, httpStatus: Int, error: String) {
+        val values = ContentValues().apply {
+            put(WQ_ATTEMPTS, attempts)
+            put(WQ_STATUS, WebhookQueueStatus.EXHAUSTED.dbValue)
+            put(WQ_LAST_HTTP_STATUS, httpStatus)
+            put(WQ_LAST_ERROR, error.take(240))
+        }
+        writableDatabase.update(TABLE_WEBHOOK_QUEUE, values, "$WQ_ID = ?", arrayOf(id.toString()))
+    }
+
+    @Synchronized
+    override fun resetFailedToPending() {
+        val values = ContentValues().apply {
+            put(WQ_STATUS, WebhookQueueStatus.PENDING.dbValue)
+            put(WQ_ATTEMPTS, 0)
+            put(WQ_NEXT_RETRY_AT, 0L)
+        }
+        writableDatabase.update(TABLE_WEBHOOK_QUEUE, values, null, null)
+    }
+
+    @Synchronized
+    override fun clearAll() {
+        writableDatabase.delete(TABLE_WEBHOOK_QUEUE, null, null)
+    }
+
+    @Synchronized
+    override fun getStats(): WebhookQueueStats {
+        var pending = 0
+        var permFail = 0
+        var exhausted = 0
+        readableDatabase.rawQuery(
+            "SELECT $WQ_STATUS, COUNT(*) FROM $TABLE_WEBHOOK_QUEUE GROUP BY $WQ_STATUS",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val st = WebhookQueueStatus.fromDbValue(cursor.getString(0))
+                val count = cursor.getInt(1)
+                when (st) {
+                    WebhookQueueStatus.PENDING -> pending = count
+                    WebhookQueueStatus.PERMANENT_FAIL -> permFail = count
+                    WebhookQueueStatus.EXHAUSTED -> exhausted = count
+                }
+            }
+        }
+        return WebhookQueueStats(
+            totalQueued = pending + permFail + exhausted,
+            pendingCount = pending,
+            permanentFailCount = permFail,
+            exhaustedCount = exhausted
+        )
+    }
+
     private fun android.database.Cursor.toDoseRecord(): DoseRecord = DoseRecord(
         dateIso = getString(0),
         anchorType = AnchorType.fromDbValue(getString(1)),
@@ -127,9 +282,21 @@ class DoseDatabaseHelper(context: Context) : SQLiteOpenHelper(
         note = getString(6) ?: ""
     )
 
+    private fun android.database.Cursor.toWebhookItem(): WebhookQueueItem = WebhookQueueItem(
+        id = getLong(0),
+        eventType = getString(1),
+        payloadJson = getString(2),
+        createdAtMillis = getLong(3),
+        attempts = getInt(4),
+        nextRetryAtMillis = getLong(5),
+        status = WebhookQueueStatus.fromDbValue(getString(6)),
+        lastError = getString(7) ?: "",
+        lastHttpStatus = getInt(8)
+    )
+
     companion object {
         private const val DB_NAME = "dosepulse.db"
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
 
         private const val LEGACY_TABLE_RECORDS = "dose_records"
         private const val TABLE_ANCHOR_RECORDS = "anchor_records"
@@ -149,6 +316,29 @@ class DoseDatabaseHelper(context: Context) : SQLiteOpenHelper(
             COL_ASHWA_SKIPPED,
             COL_ASHWA_OFF_WEEK,
             COL_NOTE
+        )
+
+        private const val TABLE_WEBHOOK_QUEUE = "webhook_queue"
+        private const val WQ_ID = "id"
+        private const val WQ_EVENT_TYPE = "event_type"
+        private const val WQ_PAYLOAD_JSON = "payload_json"
+        private const val WQ_CREATED_AT = "created_at"
+        private const val WQ_ATTEMPTS = "attempts"
+        private const val WQ_NEXT_RETRY_AT = "next_retry_at"
+        private const val WQ_STATUS = "status"
+        private const val WQ_LAST_ERROR = "last_error"
+        private const val WQ_LAST_HTTP_STATUS = "last_http_status"
+
+        private val WQ_COLUMNS = arrayOf(
+            WQ_ID,
+            WQ_EVENT_TYPE,
+            WQ_PAYLOAD_JSON,
+            WQ_CREATED_AT,
+            WQ_ATTEMPTS,
+            WQ_NEXT_RETRY_AT,
+            WQ_STATUS,
+            WQ_LAST_ERROR,
+            WQ_LAST_HTTP_STATUS
         )
     }
 }

@@ -91,6 +91,16 @@ class SettingsStore(context: Context) {
         val STACK_LABEL = stringPreferencesKey("supplement_stack_label")
         val DYNAMIC_OLED_ACCENT = booleanPreferencesKey("dynamic_oled_accent")
 
+        // Assistant Webhook Export
+        val WEBHOOK_ENABLED = booleanPreferencesKey("webhook_enabled")
+        val WEBHOOK_URL = stringPreferencesKey("webhook_url")
+        val WEBHOOK_DAILY_SUMMARY_ENABLED = booleanPreferencesKey("webhook_daily_summary_enabled")
+        val WEBHOOK_SUMMARY_HOUR = intPreferencesKey("webhook_summary_hour")
+        val WEBHOOK_SUMMARY_MINUTE = intPreferencesKey("webhook_summary_minute")
+        val WEBHOOK_LAST_SUCCESS_MILLIS = longPreferencesKey("webhook_last_success_millis")
+        val WEBHOOK_LAST_ERROR = stringPreferencesKey("webhook_last_error")
+        val WEBHOOK_LAST_SUMMARY_DATE_ISO = stringPreferencesKey("webhook_last_summary_date_iso")
+
         fun snoozeKey(anchor: AnchorType) = longPreferencesKey("snooze_until_${anchor.dbValue.lowercase()}")
         fun lastNotifiedKey(anchor: AnchorType) = longPreferencesKey("last_notified_${anchor.dbValue.lowercase()}")
     }
@@ -163,6 +173,41 @@ class SettingsStore(context: Context) {
         }
     }
 
+    suspend fun getWebhookLastSuccessMillis(): Long? =
+        dataStore.data.catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
+            .first()[Keys.WEBHOOK_LAST_SUCCESS_MILLIS]?.takeIf { it > 0L }
+
+    suspend fun getWebhookLastError(): String? =
+        dataStore.data.catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
+            .first()[Keys.WEBHOOK_LAST_ERROR]?.takeIf { it.isNotBlank() }
+
+    suspend fun setWebhookLastSuccess(epochMillis: Long) {
+        dataStore.edit { prefs ->
+            prefs[Keys.WEBHOOK_LAST_SUCCESS_MILLIS] = epochMillis
+            prefs.remove(Keys.WEBHOOK_LAST_ERROR)
+        }
+    }
+
+    suspend fun setWebhookLastError(error: String?) {
+        dataStore.edit { prefs ->
+            if (error.isNullOrBlank()) {
+                prefs.remove(Keys.WEBHOOK_LAST_ERROR)
+            } else {
+                prefs[Keys.WEBHOOK_LAST_ERROR] = error.take(240)
+            }
+        }
+    }
+
+    suspend fun getLastDailySummaryDateIso(): String? =
+        dataStore.data.catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
+            .first()[Keys.WEBHOOK_LAST_SUMMARY_DATE_ISO]?.takeIf { it.isNotBlank() }
+
+    suspend fun setLastDailySummaryDateIso(dateIso: String) {
+        dataStore.edit { prefs ->
+            prefs[Keys.WEBHOOK_LAST_SUMMARY_DATE_ISO] = dateIso
+        }
+    }
+
     suspend fun updateSettings(transform: (UserSettings) -> UserSettings) {
         dataStore.edit { prefs ->
             val current = prefs.toUserSettings()
@@ -220,6 +265,12 @@ class SettingsStore(context: Context) {
 
             prefs[Keys.STACK_LABEL] = updated.supplementStackLabel.trim()
             prefs[Keys.DYNAMIC_OLED_ACCENT] = updated.dynamicOledAccent
+
+            prefs[Keys.WEBHOOK_ENABLED] = updated.webhookEnabled
+            prefs[Keys.WEBHOOK_URL] = updated.webhookUrl.trim()
+            prefs[Keys.WEBHOOK_DAILY_SUMMARY_ENABLED] = updated.webhookDailySummaryEnabled
+            prefs[Keys.WEBHOOK_SUMMARY_HOUR] = updated.webhookDailySummaryTime.hour
+            prefs[Keys.WEBHOOK_SUMMARY_MINUTE] = updated.webhookDailySummaryTime.minute
         }
     }
 
@@ -270,7 +321,12 @@ class SettingsStore(context: Context) {
             ashwagandhaCycleStartIso = this[Keys.ASHWAGANDHA_START_ISO] ?: LocalDate.now().toString(),
 
             supplementStackLabel = this[Keys.STACK_LABEL] ?: "Daily Supplements + Ashwagandha",
-            dynamicOledAccent = this[Keys.DYNAMIC_OLED_ACCENT] ?: false
+            dynamicOledAccent = this[Keys.DYNAMIC_OLED_ACCENT] ?: false,
+
+            webhookEnabled = this[Keys.WEBHOOK_ENABLED] ?: false,
+            webhookUrl = this[Keys.WEBHOOK_URL] ?: "",
+            webhookDailySummaryEnabled = this[Keys.WEBHOOK_DAILY_SUMMARY_ENABLED] ?: true,
+            webhookDailySummaryTime = time(Keys.WEBHOOK_SUMMARY_HOUR, Keys.WEBHOOK_SUMMARY_MINUTE, 23, 59)
         )
     }
 }
