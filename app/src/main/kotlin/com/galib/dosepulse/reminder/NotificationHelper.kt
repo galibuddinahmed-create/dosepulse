@@ -295,6 +295,14 @@ class NotificationHelper(private val context: Context) {
                 else -> "Still Pending: Home-Cooked Meal"
             }
 
+            AnchorType.DANDRUFF_SHAMPOO -> when {
+                bedsheetStatus.daysOverdue >= 1 -> "Dandruff Shampoo Overdue (${bedsheetStatus.daysOverdue}d)"
+                kind == ReminderKind.SNOOZE -> "Snooze Over — Use Dandruff Shampoo"
+                kind.isIntenseTrigger -> "2nd Window Passed: Dandruff Shampoo!"
+                kind == ReminderKind.CONSTANT_NAG -> "Still Pending: Dandruff Shampoo"
+                else -> "Every-4th-Day Reset: Use Dandruff Shampoo"
+            }
+
             AnchorType.BEDSHEET -> when {
                 bedsheetStatus.daysOverdue >= 2 -> "Bedsheet Overdue (${bedsheetStatus.daysOverdue}d) — Fresh Sheets Time"
                 bedsheetStatus.daysOverdue == 1 -> "Bedsheet Change Overdue by 1 Day"
@@ -363,6 +371,20 @@ class NotificationHelper(private val context: Context) {
                 lines += "$todayLabel • Healthy Home-Cooked Meal Anchor"
                 lines += "Feed yourself one nourishing home-cooked meal today — low blood sugar fuels anxiety."
                 shortText = "One healthy home-cooked meal today • Tap ${anchor.doneLabel} or Skip"
+            }
+
+            AnchorType.DANDRUFF_SHAMPOO -> {
+                lines += "$todayLabel • Dandruff Shampoo (Every ${settings.dandruffShampooIntervalDays}d)"
+                lines += if (bedsheetStatus.daysOverdue > 0) {
+                    "Overdue by ${bedsheetStatus.daysOverdue} day${if (bedsheetStatus.daysOverdue == 1) "" else "s"} — use it in your next shower."
+                } else {
+                    "Scheduled every ${settings.dandruffShampooIntervalDays} days — pair it with today's shower."
+                }
+                shortText = if (bedsheetStatus.daysOverdue > 0) {
+                    "Overdue by ${bedsheetStatus.daysOverdue}d • Tap ${anchor.doneLabel} or Skip"
+                } else {
+                    "Due today (every ${settings.dandruffShampooIntervalDays}d) • Tap ${anchor.doneLabel} or Skip"
+                }
             }
 
             AnchorType.BEDSHEET -> {

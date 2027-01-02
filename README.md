@@ -2,14 +2,15 @@
 
 Personal-use, offline-first Android app built with **Jetpack Compose**, **Material 3**, and **True OLED Dark Mode (`#000000`)** to catch early depression/anxiety drift before avoidance snowballs.
 
-## 6 Core Anti-Avoidance Anchors
+## 7 Core Anti-Avoidance Anchors
 
 1. **Daily Supplements** (`supplements`, every 24h) — 2 configurable reminder windows + configurable **Ashwagandha cycling** (default 4 weeks ON → 1 week OFF) with off-week warnings on Home and in every notification.
 2. **Allergy Nasal Spray** (`nasal_spray`, every day) — 2 configurable reminder windows + constant follow-up nagging.
 3. **Daily Shower** (`shower`, every day) — 2 configurable reminder windows + constant follow-up nagging.
 4. **Daily Cooking** (`cooking`, every day) — 2 configurable reminder windows + constant follow-up nagging.
 5. **Healthy Home-Cooked Meal** (`home_meal`, at least 1/day) — 2 configurable reminder windows + constant follow-up nagging.
-6. **Change Bedsheet** (`bedsheet`, once every week) — configurable cadence (default 7 days) and target weekday, freshness bar, and daily nagging once due/overdue.
+6. **Dandruff Shampoo** (`dandruff_shampoo`, every 4th day) — configurable cadence (default 4 days), freshness progress bar, and daily nagging once due/overdue.
+7. **Change Bedsheet** (`bedsheet`, once every week) — configurable cadence (default 7 days) and target weekday, freshness bar, and daily nagging once due/overdue.
 
 ## Key Capabilities
 
@@ -46,7 +47,7 @@ Every POST is UTF-8 JSON with headers:
 }
 ```
 
-Stable `anchor_id` values: `supplements`, `nasal_spray`, `shower`, `cooking`, `home_meal`, `bedsheet` (plus `test` for test pings).
+Stable `anchor_id` values: `supplements`, `nasal_spray`, `shower`, `cooking`, `home_meal`, `dandruff_shampoo`, `bedsheet` (plus `test` for test pings).
 
 ### Daily Summary Payload (`daily_summary`)
 

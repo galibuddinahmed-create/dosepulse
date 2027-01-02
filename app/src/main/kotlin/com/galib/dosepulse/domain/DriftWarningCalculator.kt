@@ -79,7 +79,21 @@ object DriftWarningCalculator {
             }
         }
 
-        // 2. Check weekly bedsheet overdue or skipped
+        // 2. Check periodic anchors (Dandruff Shampoo every 4th day + Weekly Bedsheet)
+        val shampooStatus = BedsheetCycleCalculator.calculateDandruffShampoo(settings, records, today)
+        if (shampooStatus.enabled) {
+            when {
+                shampooStatus.daysOverdue >= 2 -> {
+                    signals += "Dandruff shampoo overdue by ${shampooStatus.daysOverdue} days"
+                    severityPoints += 1
+                }
+                shampooStatus.skippedToday -> {
+                    signals += "Dandruff shampoo skipped today"
+                    severityPoints += 1
+                }
+            }
+        }
+
         if (bedsheetStatus.enabled) {
             when {
                 bedsheetStatus.daysOverdue >= 3 -> {
@@ -113,6 +127,7 @@ object DriftWarningCalculator {
             AnchorType.SUPPLEMENTS,
             AnchorType.NASAL_SPRAY,
             AnchorType.SHOWER,
+            AnchorType.DANDRUFF_SHAMPOO,
             AnchorType.COOKING,
             AnchorType.HOME_MEAL,
             AnchorType.BEDSHEET
@@ -120,6 +135,7 @@ object DriftWarningCalculator {
         val suggestedNext = frictionOrder.firstOrNull { anchor ->
             when {
                 anchor.isDaily -> anchor in pendingDaily
+                anchor == AnchorType.DANDRUFF_SHAMPOO -> shampooStatus.needsActionToday
                 else -> bedsheetStatus.needsActionToday
             }
         }

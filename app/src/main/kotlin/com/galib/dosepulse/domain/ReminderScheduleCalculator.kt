@@ -209,17 +209,17 @@ object ReminderScheduleCalculator {
         val firstTime = sortedTimes.first()
         val secondTime = sortedTimes.getOrNull(1)
 
-        if (anchor.isWeekly) {
-            val bedsheet = BedsheetCycleCalculator.calculate(settings, records, today)
-            if (!bedsheet.isDueToday && !bedsheet.isOverdue) {
+        if (anchor.isPeriodic) {
+            val periodic = BedsheetCycleCalculator.calculatePeriodic(anchor, settings, records, today)
+            if (!periodic.isDueToday && !periodic.isOverdue) {
                 return ScheduledReminder(
                     anchorType = anchor,
-                    triggerAt = ZonedDateTime.of(bedsheet.nextDueDate, firstTime.toLocalTime(), zone),
+                    triggerAt = ZonedDateTime.of(periodic.nextDueDate, firstTime.toLocalTime(), zone),
                     kind = ReminderKind.CRITICAL_1,
-                    forDate = bedsheet.nextDueDate
+                    forDate = periodic.nextDueDate
                 )
             }
-            if (bedsheet.skippedToday) {
+            if (periodic.skippedToday) {
                 val tomorrow = today.plusDays(1)
                 return ScheduledReminder(
                     anchorType = anchor,
@@ -342,9 +342,9 @@ object ReminderScheduleCalculator {
         settings: UserSettings,
         records: List<DoseRecord>
     ): Boolean {
-        return if (anchor.isWeekly) {
-            val bedsheet = BedsheetCycleCalculator.calculate(settings, records, today)
-            bedsheet.needsActionToday
+        return if (anchor.isPeriodic) {
+            val periodic = BedsheetCycleCalculator.calculatePeriodic(anchor, settings, records, today)
+            periodic.needsActionToday
         } else {
             records.none { it.anchorType == anchor && it.dateIso == today.toString() }
         }

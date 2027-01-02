@@ -20,8 +20,8 @@ android {
         applicationId = "com.galib.dosepulse"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "2.2.1"
+        versionCode = 6
+        versionName = "2.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

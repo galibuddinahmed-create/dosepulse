@@ -3,7 +3,8 @@ package com.galib.dosepulse.model
 import java.time.LocalDate
 
 /**
- * The six core depression & anxiety early-warning anchors tracked by DosePulse.
+ * The seven core depression & anxiety early-warning anchors tracked by DosePulse:
+ * 5 daily anchors + 2 periodic cycle anchors (Dandruff Shampoo every 4th day, Bedsheet every 7 days).
  */
 enum class AnchorType(
     val dbValue: String,
@@ -60,26 +61,38 @@ enum class AnchorType(
         title = "Healthy Home-Cooked Meal",
         shortTitle = "Home Meal",
         actionVerb = "Eat a home-cooked meal",
-        doneLabel = "Ate Home-Cooked",
+        doneLabel = "Ate Meal",
         isWeekly = false,
         notificationId = 4103,
         requestCodeBase = 2300
+    ),
+    DANDRUFF_SHAMPOO(
+        dbValue = "DANDRUFF_SHAMPOO",
+        title = "Dandruff Shampoo",
+        shortTitle = "Shampoo",
+        actionVerb = "Use dandruff shampoo",
+        doneLabel = "Used",
+        isWeekly = true, // Periodic (every 4th day by default)
+        notificationId = 4107,
+        requestCodeBase = 2700
     ),
     BEDSHEET(
         dbValue = "BEDSHEET",
         title = "Change Bedsheet",
         shortTitle = "Bedsheet",
         actionVerb = "Change your bedsheet",
-        doneLabel = "Sheets Changed",
-        isWeekly = true,
+        doneLabel = "Changed",
+        isWeekly = true, // Periodic (every 7 days by default)
         notificationId = 4104,
         requestCodeBase = 2400
     );
 
+    val isPeriodic: Boolean get() = isWeekly
     val isDaily: Boolean get() = !isWeekly
 
     companion object {
         val dailyAnchors: List<AnchorType> = entries.filter { it.isDaily }
+        val periodicAnchors: List<AnchorType> = entries.filter { it.isPeriodic }
 
         fun fromDbValue(value: String?): AnchorType =
             entries.firstOrNull { it.dbValue == value } ?: SUPPLEMENTS

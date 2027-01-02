@@ -317,12 +317,17 @@ class DoseRepository(
 
                 for ((anchor, kind) in dueAnchors) {
                     val anchorStats = DoseStatsCalculator.calculateForAnchor(anchor, allRecords, today, nowMillis)
+                    val periodicStatus = if (anchor.isPeriodic) {
+                        BedsheetCycleCalculator.calculatePeriodic(anchor, settings, allRecords, today)
+                    } else {
+                        bedsheet
+                    }
                     notificationHelper.showAnchorReminder(
                         anchor = anchor,
                         kind = kind,
                         settings = settings,
                         cycleStatus = cycle,
-                        bedsheetStatus = bedsheet,
+                        bedsheetStatus = periodicStatus,
                         driftStatus = drift,
                         hoursSinceLastTaken = anchorStats.hoursSinceLastTaken,
                         isTest = false
@@ -365,6 +370,11 @@ class DoseRepository(
                 val allRecords = db.getAllDesc()
                 val cycle = AshwagandhaCycleCalculator.calculate(settings, today)
                 val bedsheet = BedsheetCycleCalculator.calculate(settings, allRecords, today)
+                val periodicStatus = if (anchor.isPeriodic) {
+                    BedsheetCycleCalculator.calculatePeriodic(anchor, settings, allRecords, today)
+                } else {
+                    bedsheet
+                }
                 val drift = DriftWarningCalculator.calculate(settings, allRecords, bedsheet, now)
                 val stats = DoseStatsCalculator.calculateForAnchor(anchor, allRecords, today)
 
@@ -373,7 +383,7 @@ class DoseRepository(
                     kind = ReminderKind.CRITICAL_1,
                     settings = settings,
                     cycleStatus = cycle,
-                    bedsheetStatus = bedsheet,
+                    bedsheetStatus = periodicStatus,
                     driftStatus = drift,
                     hoursSinceLastTaken = stats.hoursSinceLastTaken,
                     isTest = true
@@ -408,11 +418,10 @@ class DoseRepository(
         val today = LocalDate.now()
         val all = _records.value
         val todayLogged = all.filter { it.dateIso == today.toString() }.map { it.anchorType }.toSet()
-        val bedsheet = BedsheetCycleCalculator.calculate(settings, all, today)
         val anyStillPending = AnchorType.entries.any { anchor ->
             val enabled = settings.scheduleFor(anchor).enabled
             if (!enabled) false
-            else if (anchor.isWeekly) bedsheet.needsActionToday
+            else if (anchor.isPeriodic) BedsheetCycleCalculator.calculatePeriodic(anchor, settings, all, today).needsActionToday
             else anchor !in todayLogged
         }
         if (!anyStillPending) {

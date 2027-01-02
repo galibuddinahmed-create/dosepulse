@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bed
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.Sanitizer
 import androidx.compose.material.icons.rounded.Shower
 import androidx.compose.material.icons.rounded.SoupKitchen
 import androidx.compose.material.icons.rounded.WaterDrop
@@ -16,6 +17,8 @@ import com.galib.dosepulse.ui.theme.EmeraldContainer
 import com.galib.dosepulse.ui.theme.EmeraldPrimary
 import com.galib.dosepulse.ui.theme.GoldCooking
 import com.galib.dosepulse.ui.theme.GoldCookingContainer
+import com.galib.dosepulse.ui.theme.MistShampoo
+import com.galib.dosepulse.ui.theme.MistShampooContainer
 import com.galib.dosepulse.ui.theme.SkyContainer
 import com.galib.dosepulse.ui.theme.SkyTertiary
 import com.galib.dosepulse.ui.theme.TealSpray
@@ -29,6 +32,7 @@ fun AnchorType.icon(): ImageVector = when (this) {
     AnchorType.SHOWER -> Icons.Rounded.Shower
     AnchorType.COOKING -> Icons.Rounded.SoupKitchen
     AnchorType.HOME_MEAL -> Icons.Rounded.Restaurant
+    AnchorType.DANDRUFF_SHAMPOO -> Icons.Rounded.Sanitizer
     AnchorType.BEDSHEET -> Icons.Rounded.Bed
 }
 
@@ -38,6 +42,7 @@ fun AnchorType.accentColor(): Color = when (this) {
     AnchorType.SHOWER -> SkyTertiary
     AnchorType.COOKING -> GoldCooking
     AnchorType.HOME_MEAL -> CoralMeal
+    AnchorType.DANDRUFF_SHAMPOO -> MistShampoo
     AnchorType.BEDSHEET -> VioletBedsheet
 }
 
@@ -47,6 +52,7 @@ fun AnchorType.accentContainerColor(): Color = when (this) {
     AnchorType.SHOWER -> SkyContainer
     AnchorType.COOKING -> GoldCookingContainer
     AnchorType.HOME_MEAL -> CoralMealContainer
+    AnchorType.DANDRUFF_SHAMPOO -> MistShampooContainer
     AnchorType.BEDSHEET -> VioletBedsheetContainer
 }
 
@@ -81,6 +87,12 @@ fun AnchorType.skipPresets(): List<String> = when (this) {
         "No groceries at home",
         "Ordered food instead",
         "Low appetite"
+    )
+    AnchorType.DANDRUFF_SHAMPOO -> listOf(
+        "Skipped shower today",
+        "Ran out of shampoo",
+        "Used regular shampoo",
+        "Will use tomorrow"
     )
     AnchorType.BEDSHEET -> listOf(
         "No clean sheets ready",

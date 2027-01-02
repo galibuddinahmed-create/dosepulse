@@ -76,4 +76,36 @@ class BedsheetCycleCalculatorTest {
         assertTrue(status.skippedToday)
         assertFalse(status.needsActionToday)
     }
+
+    @Test
+    fun dandruffShampoo_neverLogged_isDueToday() {
+        val today = LocalDate.of(2027, 1, 2)
+        val status = BedsheetCycleCalculator.calculateDandruffShampoo(UserSettings(), emptyList(), today)
+        assertTrue(status.isDueToday)
+        assertEquals(4, status.intervalDays)
+        assertTrue(status.needsActionToday)
+    }
+
+    @Test
+    fun dandruffShampoo_every4thDay_freshOnDays1To3AndDueOnDay4() {
+        val usedOn = LocalDate.of(2027, 1, 2)
+        val recs = listOf(
+            DoseRecord(usedOn.toString(), AnchorType.DANDRUFF_SHAMPOO, DoseStatus.TAKEN, 1000L)
+        )
+        val day3 = BedsheetCycleCalculator.calculateDandruffShampoo(UserSettings(), recs, usedOn.plusDays(3))
+        assertFalse(day3.isDueToday)
+        assertFalse(day3.isOverdue)
+        assertEquals(1, day3.daysUntilDue)
+        assertFalse(day3.needsActionToday)
+
+        val day4 = BedsheetCycleCalculator.calculateDandruffShampoo(UserSettings(), recs, usedOn.plusDays(4))
+        assertTrue(day4.isDueToday)
+        assertEquals(0, day4.daysUntilDue)
+        assertTrue(day4.needsActionToday)
+
+        val day6 = BedsheetCycleCalculator.calculateDandruffShampoo(UserSettings(), recs, usedOn.plusDays(6))
+        assertTrue(day6.isOverdue)
+        assertEquals(2, day6.daysOverdue)
+        assertTrue(day6.needsActionToday)
+    }
 }

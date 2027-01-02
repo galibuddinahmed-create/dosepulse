@@ -81,7 +81,6 @@ object WebhookPayloadBuilder {
         val dateIso = summaryDate.toString()
         val recordedZdt = Instant.ofEpochMilli(recordedAtMillis).atZone(zone).truncatedTo(ChronoUnit.SECONDS)
         val dayRecords = allRecords.filter { it.dateIso == dateIso }.associateBy { it.anchorType }
-        val bedsheetStatus = BedsheetCycleCalculator.calculate(settings, allRecords, summaryDate)
 
         var takenTotal = 0
         var skippedTotal = 0
@@ -92,12 +91,17 @@ object WebhookPayloadBuilder {
             val rec = dayRecords[anchor]
             val taken = if (rec?.status == DoseStatus.TAKEN) 1 else 0
             val skipped = if (rec?.status == DoseStatus.SKIPPED) 1 else 0
+            val periodic = if (anchor.isPeriodic) {
+                BedsheetCycleCalculator.calculatePeriodic(anchor, settings, allRecords, summaryDate)
+            } else {
+                null
+            }
 
             val status = when {
                 !enabled -> "disabled"
                 taken == 1 -> "taken"
                 skipped == 1 -> "skipped"
-                anchor.isWeekly && !bedsheetStatus.isDueToday && !bedsheetStatus.isOverdue -> "fresh"
+                periodic != null && !periodic.isDueToday && !periodic.isOverdue -> "fresh"
                 else -> "missed"
             }
 

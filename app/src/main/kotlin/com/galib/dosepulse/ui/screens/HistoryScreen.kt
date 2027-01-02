@@ -208,7 +208,7 @@ fun HistoryScreen(
                             week.forEach { day ->
                                 val dayRecs = recordsByDate[day].orEmpty()
                                 val cycle = AshwagandhaCycleCalculator.calculate(state.settings, day)
-                                val bedsheetDone = dayRecs.any { it.anchorType == AnchorType.BEDSHEET && it.status == DoseStatus.TAKEN }
+                                val periodicDone = dayRecs.any { it.anchorType.isPeriodic && it.status == DoseStatus.TAKEN }
 
                                 val (bg, border, textColor) = if (selectedAnchor != null) {
                                     val rec = dayRecs.firstOrNull { it.anchorType == selectedAnchor }
@@ -297,7 +297,7 @@ fun HistoryScreen(
                                                     .background(MaterialTheme.colorScheme.secondary)
                                             )
                                         }
-                                        if (bedsheetDone && selectedAnchor == null) {
+                                        if (periodicDone && selectedAnchor == null) {
                                             Box(
                                                 modifier = Modifier
                                                     .align(Alignment.BottomEnd)

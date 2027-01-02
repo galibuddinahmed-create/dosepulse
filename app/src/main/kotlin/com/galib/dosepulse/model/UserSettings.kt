@@ -62,7 +62,13 @@ data class UserSettings(
     val mealTime1: DailyTime = DailyTime(13, 0),
     val mealTime2: DailyTime = DailyTime(19, 30),
 
-    // Anchor 6: Change Bedsheet (Weekly)
+    // Anchor 6: Dandruff Shampoo (every 4th day by default)
+    val dandruffShampooEnabled: Boolean = true,
+    val dandruffShampooIntervalDays: Int = 4,
+    val dandruffShampooTime1: DailyTime = DailyTime(9, 0),
+    val dandruffShampooTime2: DailyTime = DailyTime(21, 0),
+
+    // Anchor 7: Change Bedsheet (Weekly)
     val bedsheetEnabled: Boolean = true,
     val bedsheetIntervalDays: Int = 7,
     val bedsheetTargetDayOfWeek: Int = DayOfWeek.SUNDAY.value,
@@ -106,6 +112,7 @@ data class UserSettings(
         AnchorType.SHOWER -> AnchorScheduleConfig(showerEnabled, showerTime1, showerTime2)
         AnchorType.COOKING -> AnchorScheduleConfig(cookingEnabled, cookingTime1, cookingTime2)
         AnchorType.HOME_MEAL -> AnchorScheduleConfig(mealEnabled, mealTime1, mealTime2)
+        AnchorType.DANDRUFF_SHAMPOO -> AnchorScheduleConfig(dandruffShampooEnabled, dandruffShampooTime1, dandruffShampooTime2)
         AnchorType.BEDSHEET -> AnchorScheduleConfig(bedsheetEnabled, bedsheetTime1, bedsheetTime2)
     }
 

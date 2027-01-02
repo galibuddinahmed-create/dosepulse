@@ -104,15 +104,15 @@ class AlarmActivity : ComponentActivity() {
             val todayAnchorsDoneOrSkipped = remember(records, today) {
                 records.filter { it.dateIso == today.toString() }.map { it.anchorType }.toSet()
             }
-            val bedsheetStatus = remember(settings, records, today) {
-                BedsheetCycleCalculator.calculate(settings, records, today)
-            }
-            val pendingAnchors = remember(settings, todayAnchorsDoneOrSkipped, bedsheetStatus) {
+            val pendingAnchors = remember(settings, records, todayAnchorsDoneOrSkipped, today) {
                 AnchorType.entries.filter { anchor ->
                     val enabled = settings.scheduleFor(anchor).enabled
                     if (!enabled) return@filter false
-                    if (anchor.isWeekly) bedsheetStatus.needsActionToday
-                    else anchor !in todayAnchorsDoneOrSkipped
+                    if (anchor.isPeriodic) {
+                        BedsheetCycleCalculator.calculatePeriodic(anchor, settings, records, today).needsActionToday
+                    } else {
+                        anchor !in todayAnchorsDoneOrSkipped
+                    }
                 }
             }
 

@@ -2,48 +2,51 @@ package com.galib.dosepulse.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// True OLED Pure Black surfaces
+// Minimalist True OLED Pure Black surfaces (zero neon glare)
 val OledBlack = Color(0xFF000000)
-val OledSurfaceLow = Color(0xFF0A0A0E)
-val OledSurface = Color(0xFF101016)
-val OledSurfaceHigh = Color(0xFF171720)
-val OledSurfaceHighest = Color(0xFF20202C)
-val OledOutline = Color(0xFF343444)
-val OledOutlineVariant = Color(0xFF22222E)
+val OledSurfaceLow = Color(0xFF070709)
+val OledSurface = Color(0xFF0B0B0E)
+val OledSurfaceHigh = Color(0xFF131318)
+val OledSurfaceHighest = Color(0xFF1B1B22)
+val OledOutline = Color(0xFF2B2B34)
+val OledOutlineVariant = Color(0xFF1B1B22)
 
-// Semantic High-Contrast OLED Accents
-val EmeraldPrimary = Color(0xFF34D399)
-val EmeraldOnPrimary = Color(0xFF002114)
-val EmeraldContainer = Color(0xFF072B1E)
-val EmeraldOnContainer = Color(0xFFA7F3D0)
+// Restrained, desaturated accents for calm minimalist contrast on pure black
+val EmeraldPrimary = Color(0xFF7FA895)       // Muted sage
+val EmeraldOnPrimary = Color(0xFF0B110E)
+val EmeraldContainer = Color(0xFF131C18)
+val EmeraldOnContainer = Color(0xFFC2D7CD)
 
-val AmberSecondary = Color(0xFFFBBF24)
-val AmberOnSecondary = Color(0xFF261700)
-val AmberContainer = Color(0xFF2B1C03)
-val AmberOnContainer = Color(0xFFFDE68A)
+val AmberSecondary = Color(0xFFBEA16F)       // Muted warm sand
+val AmberOnSecondary = Color(0xFF16120A)
+val AmberContainer = Color(0xFF1C170F)
+val AmberOnContainer = Color(0xFFDDD0B7)
 
-val SkyTertiary = Color(0xFF38BDF8)
-val SkyOnTertiary = Color(0xFF002030)
-val SkyContainer = Color(0xFF062133)
-val SkyOnContainer = Color(0xFFBAE6FD)
+val SkyTertiary = Color(0xFF7E98AD)          // Muted steel blue
+val SkyOnTertiary = Color(0xFF0A1015)
+val SkyContainer = Color(0xFF11171D)
+val SkyOnContainer = Color(0xFFC2D1DD)
 
-val TealSpray = Color(0xFF2DD4BF)
-val TealSprayContainer = Color(0xFF062925)
+val TealSpray = Color(0xFF78A19E)            // Muted slate-teal
+val TealSprayContainer = Color(0xFF101918)
 
-val GoldCooking = Color(0xFFFACC15)
-val GoldCookingContainer = Color(0xFF2B2203)
+val GoldCooking = Color(0xFFB8A274)          // Muted warm ochre
+val GoldCookingContainer = Color(0xFF1A1710)
 
-val CoralMeal = Color(0xFFFB923C)
-val CoralMealContainer = Color(0xFF2D1605)
+val CoralMeal = Color(0xFFB58A74)            // Muted clay
+val CoralMealContainer = Color(0xFF1B1410)
 
-val VioletBedsheet = Color(0xFFC084FC)
-val VioletBedsheetContainer = Color(0xFF210E36)
+val MistShampoo = Color(0xFF8C97B5)          // Muted mist-blue
+val MistShampooContainer = Color(0xFF13151D)
 
-val RoseError = Color(0xFFFB7185)
-val RoseOnError = Color(0xFF30040E)
-val RoseContainer = Color(0xFF2E0913)
-val RoseOnContainer = Color(0xFFFECDD3)
+val VioletBedsheet = Color(0xFF9C8CB2)       // Muted mauve
+val VioletBedsheetContainer = Color(0xFF17141D)
 
-// Crisp readable text on pure black
-val OledOnSurface = Color(0xFFF4F4F7)
-val OledOnSurfaceVariant = Color(0xFFA1A1B2)
+val RoseError = Color(0xFFB86F74)            // Muted terracotta-rose
+val RoseOnError = Color(0xFF180B0C)
+val RoseContainer = Color(0xFF1E1213)
+val RoseOnContainer = Color(0xFFDFBFC1)
+
+// Soft, glare-free readable neutrals on pure black
+val OledOnSurface = Color(0xFFE4E4E9)
+val OledOnSurfaceVariant = Color(0xFF858592)

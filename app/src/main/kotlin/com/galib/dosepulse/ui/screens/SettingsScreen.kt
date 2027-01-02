@@ -79,6 +79,7 @@ fun SettingsScreen(
     isIgnoringBatteryOptimizations: Boolean,
     onToggleAnchor: (AnchorType, Boolean) -> Unit,
     onEditAnchorTime: (AnchorType, Int) -> Unit,
+    onChangeShampooInterval: (Int) -> Unit,
     onChangeBedsheetInterval: (Int) -> Unit,
     onSelectBedsheetDay: (DayOfWeek) -> Unit,
     onToggleReminders: (Boolean) -> Unit,
@@ -296,7 +297,7 @@ fun SettingsScreen(
         // Anchor Schedules Section Header
         item {
             Text(
-                text = "6 Anti-Avoidance Anchors",
+                text = "7 Anti-Avoidance Anchors",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -313,7 +314,7 @@ fun SettingsScreen(
                     AnchorType.SHOWER -> "Daily baseline reset • 2 reminder windows"
                     AnchorType.COOKING -> "Cook something at home daily • 2 windows"
                     AnchorType.HOME_MEAL -> "At least 1 healthy home-cooked meal daily • 2 windows"
-                    AnchorType.BEDSHEET -> ""
+                    AnchorType.DANDRUFF_SHAMPOO, AnchorType.BEDSHEET -> ""
                 }
                 OledCard {
                     Row(
@@ -369,6 +370,79 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        // Dandruff Shampoo Schedule Card (Every 4th Day)
+        item {
+            val cfg = state.settings.scheduleFor(AnchorType.DANDRUFF_SHAMPOO)
+            val accent = AnchorType.DANDRUFF_SHAMPOO.accentColor()
+            OledCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = AnchorType.DANDRUFF_SHAMPOO.icon(),
+                            contentDescription = null,
+                            tint = accent
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Dandruff Shampoo", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Every ${state.settings.dandruffShampooIntervalDays}th day • nags daily once overdue",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = cfg.enabled,
+                        onCheckedChange = { onToggleAnchor(AnchorType.DANDRUFF_SHAMPOO, it) }
+                    )
+                }
+
+                if (cfg.enabled) {
+                    Spacer(Modifier.height(12.dp))
+                    NumericStepperRow(
+                        title = "Use cadence",
+                        subtitle = "Repeat interval (default: every 4th day)",
+                        valueText = "${state.settings.dandruffShampooIntervalDays}d",
+                        value = state.settings.dandruffShampooIntervalDays,
+                        min = 2,
+                        max = 14,
+                        onChange = onChangeShampooInterval
+                    )
+
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        TimeSlotButton(
+                            label = "Window 1",
+                            timeText = cfg.time1.format12Hour(),
+                            accent = accent,
+                            onClick = { onEditAnchorTime(AnchorType.DANDRUFF_SHAMPOO, 1) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        TimeSlotButton(
+                            label = "Window 2 (Alarm)",
+                            timeText = cfg.time2.format12Hour(),
+                            accent = accent,
+                            onClick = { onEditAnchorTime(AnchorType.DANDRUFF_SHAMPOO, 2) },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }

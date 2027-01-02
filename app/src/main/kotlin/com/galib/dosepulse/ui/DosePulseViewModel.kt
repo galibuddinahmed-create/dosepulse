@@ -53,6 +53,7 @@ data class DosePulseUiState(
     val statsByAnchor: Map<AnchorType, DoseStats> = emptyMap(),
     val overallStats: DoseStats = DoseStatsCalculator.calculate(emptyList()),
     val cycleStatus: AshwagandhaCycleStatus = AshwagandhaCycleCalculator.calculate(UserSettings()),
+    val shampooStatus: BedsheetStatus = BedsheetCycleCalculator.calculateDandruffShampoo(UserSettings(), emptyList()),
     val bedsheetStatus: BedsheetStatus = BedsheetCycleCalculator.calculate(UserSettings(), emptyList()),
     val driftStatus: DriftWarningStatus = DriftWarningCalculator.calculate(
         UserSettings(),
@@ -141,6 +142,7 @@ class DosePulseViewModel(
 
         val overallStats = DoseStatsCalculator.calculate(records, today, nowMillis)
         val cycle = AshwagandhaCycleCalculator.calculate(settings, today)
+        val shampoo = BedsheetCycleCalculator.calculateDandruffShampoo(settings, records, today)
         val bedsheet = BedsheetCycleCalculator.calculate(settings, records, today)
         val drift = DriftWarningCalculator.calculate(settings, records, bedsheet, now)
 
@@ -171,6 +173,7 @@ class DosePulseViewModel(
             statsByAnchor = statsByAnchor,
             overallStats = overallStats,
             cycleStatus = cycle,
+            shampooStatus = shampoo,
             bedsheetStatus = bedsheet,
             driftStatus = drift,
             nextReminder = nextGlobal,
@@ -214,6 +217,7 @@ class DosePulseViewModel(
                 AnchorType.SHOWER -> "Daily shower logged — nice reset"
                 AnchorType.COOKING -> "Daily cooking logged — great momentum"
                 AnchorType.HOME_MEAL -> "Home-cooked meal logged"
+                AnchorType.DANDRUFF_SHAMPOO -> "Dandruff shampoo logged — ${uiState.value.settings.dandruffShampooIntervalDays}-day cycle reset"
                 AnchorType.BEDSHEET -> "Bedsheet changed — freshness reset"
             }
             _messages.tryEmit(msg)
@@ -265,6 +269,7 @@ class DosePulseViewModel(
                     AnchorType.SHOWER -> s.copy(showerEnabled = enabled)
                     AnchorType.COOKING -> s.copy(cookingEnabled = enabled)
                     AnchorType.HOME_MEAL -> s.copy(mealEnabled = enabled)
+                    AnchorType.DANDRUFF_SHAMPOO -> s.copy(dandruffShampooEnabled = enabled)
                     AnchorType.BEDSHEET -> s.copy(bedsheetEnabled = enabled)
                 }
             }
@@ -280,10 +285,17 @@ class DosePulseViewModel(
                     AnchorType.SHOWER -> if (slot == 1) s.copy(showerTime1 = time) else s.copy(showerTime2 = time)
                     AnchorType.COOKING -> if (slot == 1) s.copy(cookingTime1 = time) else s.copy(cookingTime2 = time)
                     AnchorType.HOME_MEAL -> if (slot == 1) s.copy(mealTime1 = time) else s.copy(mealTime2 = time)
+                    AnchorType.DANDRUFF_SHAMPOO -> if (slot == 1) s.copy(dandruffShampooTime1 = time) else s.copy(dandruffShampooTime2 = time)
                     AnchorType.BEDSHEET -> if (slot == 1) s.copy(bedsheetTime1 = time) else s.copy(bedsheetTime2 = time)
                 }
             }
             _messages.tryEmit("${anchor.shortTitle} Window $slot set to ${time.format12Hour()}")
+        }
+    }
+
+    fun setDandruffShampooIntervalDays(days: Int) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(dandruffShampooIntervalDays = days.coerceIn(2, 14)) }
         }
     }
 

@@ -50,11 +50,12 @@ class WebhookPayloadBuilderTest {
         val records = listOf(
             DoseRecord(date.toString(), AnchorType.SUPPLEMENTS, DoseStatus.TAKEN, recordedAt - 10_000L),
             DoseRecord(date.toString(), AnchorType.SHOWER, DoseStatus.SKIPPED, recordedAt - 5_000L),
+            DoseRecord(date.minusDays(2).toString(), AnchorType.DANDRUFF_SHAMPOO, DoseStatus.TAKEN, recordedAt - 172_800_000L),
             DoseRecord(date.minusDays(2).toString(), AnchorType.BEDSHEET, DoseStatus.TAKEN, recordedAt - 172_800_000L)
         )
 
         val json = WebhookPayloadBuilder.buildDailySummaryJson(
-            appVersion = "2.2.0",
+            appVersion = "2.3.0",
             summaryDate = date,
             settings = UserSettings(),
             allRecords = records,
@@ -67,6 +68,7 @@ class WebhookPayloadBuilderTest {
         assertTrue(json.contains("\"taken_total\":1"))
         assertTrue(json.contains("\"skipped_total\":1"))
         assertTrue(json.contains("\"missed_total\":3"))
+        assertTrue(json.contains("\"dandruff_shampoo\":{\"anchor_name\":\"Dandruff Shampoo\",\"enabled\":true,\"taken\":0,\"skipped\":0,\"status\":\"fresh\"}"))
         assertTrue(json.contains("\"bedsheet\":{\"anchor_name\":\"Change Bedsheet\",\"enabled\":true,\"taken\":0,\"skipped\":0,\"status\":\"fresh\"}"))
     }
 }

@@ -165,6 +165,7 @@ fun DosePulseRoot(
                     isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
                     onToggleAnchor = viewModel::setAnchorEnabled,
                     onEditAnchorTime = { anchor, slot -> editingTimeTarget = anchor to slot },
+                    onChangeShampooInterval = viewModel::setDandruffShampooIntervalDays,
                     onChangeBedsheetInterval = viewModel::setBedsheetIntervalDays,
                     onSelectBedsheetDay = viewModel::setBedsheetTargetDay,
                     onToggleReminders = viewModel::setRemindersEnabled,

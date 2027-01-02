@@ -206,7 +206,11 @@ class ReminderScheduleCalculatorTest {
         )
         val due = ReminderScheduleCalculator.findDueAnchorsNow(
             now = at0900,
-            settings = defaultSettings.copy(nasalSprayEnabled = false, cookingEnabled = false),
+            settings = defaultSettings.copy(
+                nasalSprayEnabled = false,
+                cookingEnabled = false,
+                dandruffShampooEnabled = false
+            ),
             records = emptyList(),
             lastNotifiedByAnchor = lastNotified
         )
@@ -238,7 +242,8 @@ class ReminderScheduleCalculatorTest {
                 nasalSprayEnabled = false,
                 showerEnabled = false,
                 cookingEnabled = false,
-                mealEnabled = false
+                mealEnabled = false,
+                dandruffShampooEnabled = false
             ),
             records = overdueRecs
         )
@@ -254,6 +259,7 @@ class ReminderScheduleCalculatorTest {
             nasalSprayEnabled = false,
             cookingEnabled = false,
             mealEnabled = false,
+            dandruffShampooEnabled = false,
             bedsheetEnabled = false,
             showerEnabled = true,
             showerTime1 = DailyTime(9, 0),
@@ -311,11 +317,42 @@ class ReminderScheduleCalculatorTest {
         )
         val next = ReminderScheduleCalculator.computeNextAlarmAcrossAnchors(
             now = now,
-            settings = defaultSettings.copy(bedsheetEnabled = false),
+            settings = defaultSettings.copy(dandruffShampooEnabled = false, bedsheetEnabled = false),
             records = doneEarlier
         )
         assertNotNull(next)
         assertEquals(AnchorType.COOKING, next!!.anchorType)
         assertEquals(LocalTime.of(12, 0), next.triggerAt.toLocalTime())
+    }
+
+    @Test
+    fun dandruffShampoo_quietFor3DaysAfterUseThenFiresOnDay4() {
+        val used3DaysAgo = listOf(
+            DoseRecord(today.minusDays(3).toString(), AnchorType.DANDRUFF_SHAMPOO, DoseStatus.TAKEN, 1000L)
+        )
+        val at0900 = ZonedDateTime.of(today, LocalTime.of(9, 0), zone)
+        val nextQuiet = ReminderScheduleCalculator.computeNextReminderForAnchor(
+            AnchorType.DANDRUFF_SHAMPOO, at0900, defaultSettings, used3DaysAgo
+        )
+        assertEquals(today.plusDays(1), nextQuiet!!.forDate)
+
+        val used4DaysAgo = listOf(
+            DoseRecord(today.minusDays(4).toString(), AnchorType.DANDRUFF_SHAMPOO, DoseStatus.TAKEN, 1000L)
+        )
+        val dueOnDay4 = ReminderScheduleCalculator.findDueAnchorsNow(
+            now = at0900,
+            settings = defaultSettings.copy(
+                supplementsEnabled = false,
+                nasalSprayEnabled = false,
+                showerEnabled = false,
+                cookingEnabled = false,
+                mealEnabled = false,
+                bedsheetEnabled = false,
+                dandruffShampooEnabled = true
+            ),
+            records = used4DaysAgo
+        )
+        assertEquals(1, dueOnDay4.size)
+        assertEquals(AnchorType.DANDRUFF_SHAMPOO, dueOnDay4.first().first)
     }
 }

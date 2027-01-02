@@ -64,6 +64,14 @@ class SettingsStore(context: Context) {
         val MEAL_T2_HOUR = intPreferencesKey("meal_t2_hour")
         val MEAL_T2_MIN = intPreferencesKey("meal_t2_min")
 
+        // Dandruff Shampoo (every 4th day)
+        val SHAMPOO_ENABLED = booleanPreferencesKey("shampoo_enabled")
+        val SHAMPOO_INTERVAL_DAYS = intPreferencesKey("shampoo_interval_days")
+        val SHAMPOO_T1_HOUR = intPreferencesKey("shampoo_t1_hour")
+        val SHAMPOO_T1_MIN = intPreferencesKey("shampoo_t1_min")
+        val SHAMPOO_T2_HOUR = intPreferencesKey("shampoo_t2_hour")
+        val SHAMPOO_T2_MIN = intPreferencesKey("shampoo_t2_min")
+
         // Weekly Bedsheet Change
         val BEDSHEET_ENABLED = booleanPreferencesKey("bedsheet_enabled")
         val BEDSHEET_INTERVAL_DAYS = intPreferencesKey("bedsheet_interval_days")
@@ -243,6 +251,13 @@ class SettingsStore(context: Context) {
             prefs[Keys.MEAL_T2_HOUR] = updated.mealTime2.hour
             prefs[Keys.MEAL_T2_MIN] = updated.mealTime2.minute
 
+            prefs[Keys.SHAMPOO_ENABLED] = updated.dandruffShampooEnabled
+            prefs[Keys.SHAMPOO_INTERVAL_DAYS] = updated.dandruffShampooIntervalDays.coerceIn(2, 14)
+            prefs[Keys.SHAMPOO_T1_HOUR] = updated.dandruffShampooTime1.hour
+            prefs[Keys.SHAMPOO_T1_MIN] = updated.dandruffShampooTime1.minute
+            prefs[Keys.SHAMPOO_T2_HOUR] = updated.dandruffShampooTime2.hour
+            prefs[Keys.SHAMPOO_T2_MIN] = updated.dandruffShampooTime2.minute
+
             prefs[Keys.BEDSHEET_ENABLED] = updated.bedsheetEnabled
             prefs[Keys.BEDSHEET_INTERVAL_DAYS] = updated.bedsheetIntervalDays.coerceIn(3, 21)
             prefs[Keys.BEDSHEET_TARGET_DOW] = updated.bedsheetTargetDayOfWeek.coerceIn(1, 7)
@@ -301,6 +316,11 @@ class SettingsStore(context: Context) {
             mealEnabled = this[Keys.MEAL_ENABLED] ?: true,
             mealTime1 = time(Keys.MEAL_T1_HOUR, Keys.MEAL_T1_MIN, 13, 0),
             mealTime2 = time(Keys.MEAL_T2_HOUR, Keys.MEAL_T2_MIN, 19, 30),
+
+            dandruffShampooEnabled = this[Keys.SHAMPOO_ENABLED] ?: true,
+            dandruffShampooIntervalDays = (this[Keys.SHAMPOO_INTERVAL_DAYS] ?: 4).coerceIn(2, 14),
+            dandruffShampooTime1 = time(Keys.SHAMPOO_T1_HOUR, Keys.SHAMPOO_T1_MIN, 9, 0),
+            dandruffShampooTime2 = time(Keys.SHAMPOO_T2_HOUR, Keys.SHAMPOO_T2_MIN, 21, 0),
 
             bedsheetEnabled = this[Keys.BEDSHEET_ENABLED] ?: true,
             bedsheetIntervalDays = (this[Keys.BEDSHEET_INTERVAL_DAYS] ?: 7).coerceIn(3, 21),
