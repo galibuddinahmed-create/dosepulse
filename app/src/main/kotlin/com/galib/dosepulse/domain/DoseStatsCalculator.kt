@@ -9,7 +9,7 @@ import kotlin.math.roundToInt
 
 /**
  * Pure calculator for streaks, 30-day adherence, taken/skipped totals, and 24-hour elapsed tracking.
- * Works both for a single [AnchorType] and for an aggregated list of records.
+ * Works safely both for a single [AnchorType] and for aggregated multi-anchor record lists.
  */
 object DoseStatsCalculator {
 
@@ -28,13 +28,23 @@ object DoseStatsCalculator {
         today: LocalDate = LocalDate.now(),
         nowEpochMillis: Long = System.currentTimeMillis()
     ): DoseStats {
-        val byDate = records.associateBy { it.date }
+        // Group by date so multiple anchors on the same date never overwrite each other.
+        val byDate = records.groupBy { it.date }
+
+        fun dayAggregateStatus(date: LocalDate): DoseStatus? {
+            val dayRecs = byDate[date] ?: return null
+            return if (dayRecs.any { it.status == DoseStatus.TAKEN }) {
+                DoseStatus.TAKEN
+            } else {
+                DoseStatus.SKIPPED
+            }
+        }
 
         val totalTaken = records.count { it.status == DoseStatus.TAKEN }
         val totalSkipped = records.count { it.status == DoseStatus.SKIPPED }
 
-        // Current streak: consecutive TAKEN days ending at today, OR ending at yesterday if today is still pending.
-        val todayStatus = byDate[today]?.status
+        // Current streak: consecutive days with >= 1 TAKEN ending at today, or yesterday if today is still pending.
+        val todayStatus = dayAggregateStatus(today)
         val streakAnchor: LocalDate? = when (todayStatus) {
             DoseStatus.TAKEN -> today
             null -> today.minusDays(1)
@@ -44,7 +54,7 @@ object DoseStatsCalculator {
         var currentStreak = 0
         if (streakAnchor != null) {
             var cursor: LocalDate = streakAnchor
-            while (byDate[cursor]?.status == DoseStatus.TAKEN) {
+            while (dayAggregateStatus(cursor) == DoseStatus.TAKEN) {
                 currentStreak++
                 cursor = cursor.minusDays(1)
             }
@@ -94,8 +104,7 @@ object DoseStatsCalculator {
         if (earliestDate != null && todayStatus != DoseStatus.TAKEN) {
             var checkDay = if (todayStatus == DoseStatus.SKIPPED) today else today.minusDays(1)
             while (consecutiveMissed < 14 && !checkDay.isBefore(earliestDate)) {
-                val rec = byDate[checkDay]
-                if (rec?.status == DoseStatus.TAKEN) break
+                if (dayAggregateStatus(checkDay) == DoseStatus.TAKEN) break
                 consecutiveMissed++
                 checkDay = checkDay.minusDays(1)
             }

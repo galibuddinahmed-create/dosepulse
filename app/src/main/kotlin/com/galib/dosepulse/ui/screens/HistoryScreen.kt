@@ -487,6 +487,7 @@ fun HistoryScreen(
                             isToday = date == state.today,
                             records = dayRecords,
                             expanded = isExpanded,
+                            collapsible = selectedDate == null,
                             dateFmt = dateFmt,
                             timeFmt = timeFmt,
                             onToggleExpand = {
@@ -547,6 +548,7 @@ private fun CompactDayGroupRow(
     isToday: Boolean,
     records: List<DoseRecord>,
     expanded: Boolean,
+    collapsible: Boolean,
     dateFmt: DateTimeFormatter,
     timeFmt: DateTimeFormatter,
     onToggleExpand: () -> Unit,
@@ -618,12 +620,14 @@ private fun CompactDayGroupRow(
                         color = RoseError
                     )
                 }
-                Icon(
-                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (expanded) "Collapse" else "Expand",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                    modifier = Modifier.size(18.dp)
-                )
+                if (collapsible) {
+                    Icon(
+                        imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (expanded) "Collapse" else "Expand",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
 

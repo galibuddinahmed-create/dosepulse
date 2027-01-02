@@ -400,7 +400,7 @@ fun SettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Dandruff Shampoo", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = "Every ${state.settings.dandruffShampooIntervalDays}th day • nags daily once overdue",
+                                text = "Every ${ordinalDay(state.settings.dandruffShampooIntervalDays)} day • nags daily once overdue",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -758,7 +758,18 @@ fun SettingsScreen(
                     }
                     Switch(
                         checked = state.settings.webhookEnabled,
-                        onCheckedChange = onToggleWebhookEnabled
+                        onCheckedChange = { enable ->
+                            if (enable) {
+                                if (effectiveUrlValid && webhookUrlDraft.trim() != state.settings.webhookUrl) {
+                                    onSaveWebhookUrl(webhookUrlDraft.trim())
+                                }
+                                if (webhookSecretDraft.isNotBlank()) {
+                                    onSaveWebhookSecret(webhookSecretDraft)
+                                    webhookSecretDraft = ""
+                                }
+                            }
+                            onToggleWebhookEnabled(enable)
+                        }
                     )
                 }
 
@@ -1062,6 +1073,21 @@ fun SettingsScreen(
             }
         }
     }
+}
+
+private fun ordinalDay(n: Int): String {
+    val mod100 = n % 100
+    val suffix = if (mod100 in 11..13) {
+        "th"
+    } else {
+        when (n % 10) {
+            1 -> "st"
+            2 -> "nd"
+            3 -> "rd"
+            else -> "th"
+        }
+    }
+    return "$n$suffix"
 }
 
 @Composable

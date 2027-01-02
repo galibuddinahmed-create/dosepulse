@@ -148,7 +148,11 @@ object DriftWarningCalculator {
 
         val (headline, guidance) = when (level) {
             DriftLevel.STEADY -> {
-                if (enabledDaily.isNotEmpty() && dailyDoneCount == enabledDaily.size && !bedsheetStatus.needsActionToday) {
+                if (enabledDaily.isNotEmpty() &&
+                    dailyDoneCount == enabledDaily.size &&
+                    !bedsheetStatus.needsActionToday &&
+                    !shampooStatus.needsActionToday
+                ) {
                     "All Anchors Complete" to "You protected your baseline today. Solid momentum against avoidance."
                 } else {
                     "Baseline Holding Steady" to "No drift signals detected. Knock out your remaining anchors as their windows open."

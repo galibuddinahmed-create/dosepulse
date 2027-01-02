@@ -103,7 +103,10 @@ class DoseRepository(
                 db.upsert(record)
                 _records.value = db.getAllDesc()
 
-                if (date == LocalDate.now() || anchor.isWeekly) {
+                val today = LocalDate.now()
+                val resolvedToday = date == today ||
+                    (anchor.isPeriodic && !BedsheetCycleCalculator.calculatePeriodic(anchor, snap, _records.value, today).needsActionToday)
+                if (resolvedToday) {
                     settingsStore.setSnoozeUntilMillis(anchor, null)
                     notificationHelper.dismissAnchorReminder(anchor)
                 }
@@ -177,7 +180,10 @@ class DoseRepository(
                 val snap = settingsStore.getSettingsSnapshot()
                 db.upsert(record)
                 _records.value = db.getAllDesc()
-                if (record.dateIso == LocalDate.now().toString() || record.anchorType.isWeekly) {
+                val today = LocalDate.now()
+                val resolvedToday = record.dateIso == today.toString() ||
+                    (record.anchorType.isPeriodic && !BedsheetCycleCalculator.calculatePeriodic(record.anchorType, snap, _records.value, today).needsActionToday)
+                if (resolvedToday) {
                     settingsStore.setSnoozeUntilMillis(record.anchorType, null)
                     notificationHelper.dismissAnchorReminder(record.anchorType)
                 }

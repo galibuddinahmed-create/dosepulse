@@ -72,4 +72,27 @@ class DoseStatsCalculatorTest {
         assertEquals(0, showerStats.totalTaken)
         assertEquals(1, showerStats.totalSkipped)
     }
+
+    @Test
+    fun multiAnchorSameDay_mixedTakenAndSkipped_preservesActiveStreakRegardlessOfOrder() {
+        val skippedLast = listOf(
+            DoseRecord(today.toString(), AnchorType.SUPPLEMENTS, DoseStatus.TAKEN, nowMillis - 2_000L),
+            DoseRecord(today.toString(), AnchorType.SHOWER, DoseStatus.TAKEN, nowMillis - 1_500L),
+            DoseRecord(today.toString(), AnchorType.DANDRUFF_SHAMPOO, DoseStatus.SKIPPED, nowMillis - 1_000L),
+            DoseRecord(today.minusDays(1).toString(), AnchorType.SUPPLEMENTS, DoseStatus.TAKEN, nowMillis - 24 * 3_600_000L),
+            DoseRecord(today.minusDays(1).toString(), AnchorType.COOKING, DoseStatus.SKIPPED, nowMillis - 23 * 3_600_000L)
+        )
+        val skippedFirst = skippedLast.reversed()
+
+        val statsLast = DoseStatsCalculator.calculate(skippedLast, today, nowMillis)
+        val statsFirst = DoseStatsCalculator.calculate(skippedFirst, today, nowMillis)
+
+        assertEquals(2, statsLast.currentStreakDays)
+        assertEquals(2, statsLast.longestStreakDays)
+        assertEquals(3, statsLast.totalTaken)
+        assertEquals(2, statsLast.totalSkipped)
+
+        assertEquals(2, statsFirst.currentStreakDays)
+        assertEquals(2, statsFirst.longestStreakDays)
+    }
 }

@@ -15,6 +15,10 @@ class ReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
+        if (action == ACTION_STOP_INTENSE_ALARM) {
+            AlarmRingService.stop(context.applicationContext)
+            return
+        }
         val app = context.applicationContext as? DosePulseApp ?: return
         val repository = app.container.repository
         val anchor = AnchorType.fromDbValue(intent.getStringExtra(EXTRA_ANCHOR_TYPE))
@@ -50,6 +54,7 @@ class ReminderReceiver : BroadcastReceiver() {
         const val ACTION_MARK_TAKEN = "com.galib.dosepulse.action.MARK_TAKEN"
         const val ACTION_MARK_SKIPPED = "com.galib.dosepulse.action.MARK_SKIPPED"
         const val ACTION_SNOOZE = "com.galib.dosepulse.action.SNOOZE"
+        const val ACTION_STOP_INTENSE_ALARM = "com.galib.dosepulse.action.STOP_INTENSE_ALARM_BROADCAST"
 
         const val EXTRA_ANCHOR_TYPE = "extra_anchor_type"
         const val EXTRA_REMINDER_KIND = "extra_reminder_kind"

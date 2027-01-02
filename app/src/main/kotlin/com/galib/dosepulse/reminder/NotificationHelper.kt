@@ -113,10 +113,11 @@ class NotificationHelper(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val stopIntent = Intent(context, AlarmRingService::class.java).apply {
-            action = AlarmRingService.ACTION_STOP_ALARM
+        // Route Silence through BroadcastReceiver so Android 12+ never throws BackgroundServiceStartNotAllowedException.
+        val stopIntent = Intent(context, ReminderReceiver::class.java).apply {
+            action = ReminderReceiver.ACTION_STOP_INTENSE_ALARM
         }
-        val stopPending = PendingIntent.getService(
+        val stopPending = PendingIntent.getBroadcast(
             context,
             REQ_STOP_ALARM,
             stopIntent,

@@ -81,6 +81,10 @@ import java.util.Locale
  */
 class AlarmActivity : ComponentActivity() {
 
+    private var isTestState by mutableStateOf(false)
+    private var silencedState by mutableStateOf(false)
+    private var alarmTimeText by mutableStateOf("")
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -90,15 +94,17 @@ class AlarmActivity : ComponentActivity() {
         )
 
         wakeAndShowOverLockscreen()
+        applyAlarmIntent(intent)
 
         val repository = (application as DosePulseApp).container.repository
-        val isTest = intent?.getBooleanExtra(EXTRA_IS_TEST, false) ?: false
 
         setContent {
             val settings by repository.settingsFlow.collectAsStateWithLifecycle(initialValue = UserSettings())
             val records by repository.recordsFlow.collectAsStateWithLifecycle()
             val scope = rememberCoroutineScope()
-            var silenced by remember { mutableStateOf(false) }
+            val isTest = isTestState
+            val silenced = silencedState
+            val timeText = alarmTimeText
 
             val today = LocalDate.now()
             val todayAnchorsDoneOrSkipped = remember(records, today) {
@@ -128,31 +134,38 @@ class AlarmActivity : ComponentActivity() {
                 AlarmAcknowledgmentScreen(
                     isTest = isTest,
                     silenced = silenced,
+                    timeText = timeText,
                     pendingAnchors = pendingAnchors,
                     intenseNagMinutes = settings.intenseNagIntervalMinutes,
                     onSilenceOnly = {
-                        silenced = true
+                        silencedState = true
                         AlarmRingService.stop(this@AlarmActivity)
                     },
                     onMarkDone = { anchor ->
-                        silenced = true
+                        silencedState = true
                         AlarmRingService.stop(this@AlarmActivity)
                         scope.launch { repository.markDone(anchor) }
                     },
                     onMarkSkipped = { anchor ->
-                        silenced = true
+                        silencedState = true
                         AlarmRingService.stop(this@AlarmActivity)
                         scope.launch {
                             repository.markSkipped(anchor, note = "Skipped from evening alarm")
                         }
                     },
                     onSnoozeAll = {
-                        silenced = true
+                        silencedState = true
                         AlarmRingService.stop(this@AlarmActivity)
-                        scope.launch {
-                            val targets = if (pendingAnchors.isNotEmpty()) pendingAnchors else listOf(AnchorType.SUPPLEMENTS)
-                            repository.snoozeAnchors(targets, minutesOverride = settings.intenseNagIntervalMinutes)
+                        if (isTest || pendingAnchors.isEmpty()) {
                             finish()
+                        } else {
+                            scope.launch {
+                                repository.snoozeAnchors(
+                                    anchors = pendingAnchors,
+                                    minutesOverride = settings.intenseNagIntervalMinutes
+                                )
+                                finish()
+                            }
                         }
                     },
                     onOpenApp = {
@@ -167,6 +180,26 @@ class AlarmActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        wakeAndShowOverLockscreen()
+        applyAlarmIntent(intent)
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) {
+            AlarmRingService.stop(this)
+        }
+        super.onDestroy()
+    }
+
+    private fun applyAlarmIntent(newIntent: Intent?) {
+        isTestState = newIntent?.getBooleanExtra(EXTRA_IS_TEST, false) ?: false
+        silencedState = false
+        alarmTimeText = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()))
     }
 
     private fun wakeAndShowOverLockscreen() {
@@ -195,6 +228,7 @@ class AlarmActivity : ComponentActivity() {
 private fun AlarmAcknowledgmentScreen(
     isTest: Boolean,
     silenced: Boolean,
+    timeText: String,
     pendingAnchors: List<AnchorType>,
     intenseNagMinutes: Int,
     onSilenceOnly: () -> Unit,
@@ -203,9 +237,6 @@ private fun AlarmAcknowledgmentScreen(
     onSnoozeAll: () -> Unit,
     onOpenApp: () -> Unit
 ) {
-    val timeText = remember {
-        LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()))
-    }
 
     Column(
         modifier = Modifier

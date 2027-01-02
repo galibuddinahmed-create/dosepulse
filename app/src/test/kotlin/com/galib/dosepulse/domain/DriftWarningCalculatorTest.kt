@@ -29,14 +29,36 @@ class DriftWarningCalculatorTest {
             DoseRecord(today.toString(), AnchorType.SHOWER, DoseStatus.TAKEN, 2000L),
             DoseRecord(today.toString(), AnchorType.COOKING, DoseStatus.TAKEN, 2500L),
             DoseRecord(today.toString(), AnchorType.HOME_MEAL, DoseStatus.TAKEN, 3000L),
+            DoseRecord(today.minusDays(1).toString(), AnchorType.DANDRUFF_SHAMPOO, DoseStatus.TAKEN, 3500L),
             DoseRecord(today.minusDays(2).toString(), AnchorType.BEDSHEET, DoseStatus.TAKEN, 4000L)
         )
         val bs = BedsheetCycleCalculator.calculate(settings, recs, today)
         val drift = DriftWarningCalculator.calculate(settings, recs, bs, evening)
 
         assertEquals(DriftLevel.STEADY, drift.level)
+        assertEquals("All Anchors Complete", drift.headline)
         assertEquals(5, drift.dailyCompletedCount)
         assertTrue(drift.signals.isEmpty())
+    }
+
+    @Test
+    fun allDailyDone_butDandruffShampooDueToday_doesNotClaimAllComplete() {
+        val settings = UserSettings(dandruffShampooIntervalDays = 4)
+        val recs = listOf(
+            DoseRecord(today.toString(), AnchorType.SUPPLEMENTS, DoseStatus.TAKEN, 1000L),
+            DoseRecord(today.toString(), AnchorType.NASAL_SPRAY, DoseStatus.TAKEN, 1500L),
+            DoseRecord(today.toString(), AnchorType.SHOWER, DoseStatus.TAKEN, 2000L),
+            DoseRecord(today.toString(), AnchorType.COOKING, DoseStatus.TAKEN, 2500L),
+            DoseRecord(today.toString(), AnchorType.HOME_MEAL, DoseStatus.TAKEN, 3000L),
+            DoseRecord(today.minusDays(4).toString(), AnchorType.DANDRUFF_SHAMPOO, DoseStatus.TAKEN, 3500L),
+            DoseRecord(today.minusDays(2).toString(), AnchorType.BEDSHEET, DoseStatus.TAKEN, 4000L)
+        )
+        val bs = BedsheetCycleCalculator.calculate(settings, recs, today)
+        val drift = DriftWarningCalculator.calculate(settings, recs, bs, evening)
+
+        assertEquals(DriftLevel.STEADY, drift.level)
+        assertEquals("Baseline Holding Steady", drift.headline)
+        assertEquals(AnchorType.DANDRUFF_SHAMPOO, drift.suggestedNextAnchor)
     }
 
     @Test

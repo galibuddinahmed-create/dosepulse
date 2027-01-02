@@ -15,6 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.LocalDate
@@ -33,6 +35,7 @@ class WebhookManager(
     transport: WebhookTransport = HttpsWebhookTransport()
 ) {
     private val dispatcher = WebhookDispatcher(queueStore = db, transport = transport)
+    private val summaryMutex = Mutex()
 
     private val _runtimeStatus = MutableStateFlow(WebhookRuntimeStatus())
     val runtimeStatusFlow: StateFlow<WebhookRuntimeStatus> = _runtimeStatus.asStateFlow()
@@ -82,68 +85,76 @@ class WebhookManager(
      */
     suspend fun checkAndEnqueueDueDailySummaries() {
         withContext(Dispatchers.IO) {
-            val settings = settingsStore.getSettingsSnapshot()
-            if (!settings.webhookEnabled || !settings.webhookDailySummaryEnabled) {
-                cancelDailySummaryWork()
-                emitStatusLocked()
-                return@withContext
-            }
+            summaryMutex.withLock {
+                val settings = settingsStore.getSettingsSnapshot()
+                if (!settings.webhookEnabled || !settings.webhookDailySummaryEnabled) {
+                    cancelDailySummaryWork()
+                    emitStatusLocked()
+                    return@withLock
+                }
 
-            val now = ZonedDateTime.now()
-            val today = now.toLocalDate()
-            val summaryToday = ZonedDateTime.of(today, settings.webhookDailySummaryTime.toLocalTime(), now.zone)
+                // Wait until a valid HTTPS URL is configured before advancing summary watermarks.
+                if (!WebhookUrlValidator.isValid(settings.webhookUrl)) {
+                    emitStatusLocked()
+                    return@withLock
+                }
 
-            val lastSentIso = settingsStore.getLastDailySummaryDateIso()
-            val lastSentDate = lastSentIso?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                val now = ZonedDateTime.now()
+                val today = now.toLocalDate()
+                val summaryToday = ZonedDateTime.of(today, settings.webhookDailySummaryTime.toLocalTime(), now.zone)
 
-            // On first enable, anchor watermark to yesterday so we don't backfill old pre-webhook history.
-            if (lastSentDate == null) {
-                settingsStore.setLastDailySummaryDateIso(today.minusDays(1).toString())
+                val lastSentIso = settingsStore.getLastDailySummaryDateIso()
+                val lastSentDate = lastSentIso?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+                // On first enable, anchor watermark to yesterday so we don't backfill old pre-webhook history.
+                if (lastSentDate == null) {
+                    settingsStore.setLastDailySummaryDateIso(today.minusDays(1).toString())
+                    scheduleNextDailySummaryWork(now, settings)
+                    emitStatusLocked()
+                    return@withLock
+                }
+
+                // Determine latest date eligible to summarize right now:
+                // today if current time >= summary time, otherwise yesterday.
+                val latestEligible = if (!now.isBefore(summaryToday)) today else today.minusDays(1)
+
+                if (latestEligible.isAfter(lastSentDate)) {
+                    val allRecords = db.getAllDesc()
+                    // Cap catch-up to at most 7 missed days in case device was off for a while.
+                    val startDay = maxOf(lastSentDate.plusDays(1), latestEligible.minusDays(6))
+                    var cursor = startDay
+                    var enqueuedAny = false
+                    while (!cursor.isAfter(latestEligible)) {
+                        val nowMillis = System.currentTimeMillis()
+                        val payload = WebhookPayloadBuilder.buildDailySummaryJson(
+                            appVersion = BuildConfig.VERSION_NAME,
+                            summaryDate = cursor,
+                            settings = settings,
+                            allRecords = allRecords,
+                            recordedAtMillis = nowMillis,
+                            zone = now.zone
+                        )
+                        if (dispatcher.enqueueIfEnabled(
+                                enabled = settings.webhookEnabled,
+                                url = settings.webhookUrl,
+                                eventType = WebhookEventType.DAILY_SUMMARY,
+                                payloadJson = payload,
+                                nowMillis = nowMillis
+                            )
+                        ) {
+                            enqueuedAny = true
+                        }
+                        cursor = cursor.plusDays(1)
+                    }
+                    if (enqueuedAny) {
+                        settingsStore.setLastDailySummaryDateIso(latestEligible.toString())
+                        scheduleDrainWork(delayMillis = 0L)
+                    }
+                }
+
                 scheduleNextDailySummaryWork(now, settings)
                 emitStatusLocked()
-                return@withContext
             }
-
-            // Determine latest date eligible to summarize right now:
-            // today if current time >= summary time, otherwise yesterday.
-            val latestEligible = if (!now.isBefore(summaryToday)) today else today.minusDays(1)
-
-            if (latestEligible.isAfter(lastSentDate)) {
-                val allRecords = db.getAllDesc()
-                // Cap catch-up to at most 7 missed days in case device was off for a while.
-                val startDay = maxOf(lastSentDate.plusDays(1), latestEligible.minusDays(6))
-                var cursor = startDay
-                var enqueuedAny = false
-                while (!cursor.isAfter(latestEligible)) {
-                    val nowMillis = System.currentTimeMillis()
-                    val payload = WebhookPayloadBuilder.buildDailySummaryJson(
-                        appVersion = BuildConfig.VERSION_NAME,
-                        summaryDate = cursor,
-                        settings = settings,
-                        allRecords = allRecords,
-                        recordedAtMillis = nowMillis,
-                        zone = now.zone
-                    )
-                    if (dispatcher.enqueueIfEnabled(
-                            enabled = settings.webhookEnabled,
-                            url = settings.webhookUrl,
-                            eventType = WebhookEventType.DAILY_SUMMARY,
-                            payloadJson = payload,
-                            nowMillis = nowMillis
-                        )
-                    ) {
-                        enqueuedAny = true
-                    }
-                    cursor = cursor.plusDays(1)
-                }
-                settingsStore.setLastDailySummaryDateIso(latestEligible.toString())
-                if (enqueuedAny) {
-                    scheduleDrainWork(delayMillis = 0L)
-                }
-            }
-
-            scheduleNextDailySummaryWork(now, settings)
-            emitStatusLocked()
         }
     }
 
